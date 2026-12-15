@@ -548,13 +548,16 @@ def test_epoch_change_on_dangerous_key_consumes_it_without_commit(native, key):
 
 
 @pytest.mark.parametrize("key", [event(27), event(118, modifiers=(17,))])
-def test_native_exit_while_spelling_drops_candidates_and_private_text(native, key):
+def test_native_escape_first_exits_rime_selection_while_toggle_discards_sentence(native, key):
     preview(native)
     native.candidateList = ["你"]
     dispatch(native, event(78, preedit="ni"))
     reply = dispatch(native, key)
     assert not reply["showCandidates"] and not reply["candidateList"]
     assert not {"compositionString", "compositionCursor", "commitString"} & reply.keys()
+    if key.keyCode == KEYS["VK_ESCAPE"]:
+        assert not native.spelling and native.translation_mode and native.draft.text == "吃饭"
+        reply = dispatch(native, key)
     assert not native.draft.text and not native.spelling and not native.translation_mode
     assert not reply.get("commitString")
 
@@ -601,8 +604,19 @@ def java_native(native, monkeypatch):
                         SimpleNamespace(current_target=lambda: native.current_target()))
     settings = dict(state="idle", target="en")
     control = SimpleNamespace(snapshot=lambda: settings.copy(),
+                              LANGUAGES={"en": "英语", "ko": "韩语", "ja": "日语"},
+                              open_settings=Mock(),
                               prepare=Mock(side_effect=RuntimeError("翻译服务不可用")))
+    def save_language(code):
+        settings.update(target=code)
+        return settings.copy()
+    control.save_language = Mock(side_effect=save_language)
     monkeypatch.setitem(sys.modules, "input_methods.mix_translation.mix_control", control)
+    command_spec = importlib.util.spec_from_file_location("input_methods.mix_translation.ime_commands",
+                                                        PLUGIN / "ime_commands.py")
+    commands = importlib.util.module_from_spec(command_spec)
+    monkeypatch.setitem(sys.modules, command_spec.name, commands)
+    command_spec.loader.exec_module(commands)
     spec = importlib.util.spec_from_file_location(name, PLUGIN / "java_preview.py")
     java = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, java)
@@ -617,7 +631,7 @@ def java_native(native, monkeypatch):
     path.write_text(json.dumps(data), "utf-8")
     try:
         yield SimpleNamespace(service=native, java=java, data=data, path=path,
-                              control=control, settings=settings)
+                              control=control, settings=settings, commands=commands)
     finally:
         path.unlink(missing_ok=True)
         tmp_path.rmdir()
@@ -1058,3 +1072,124 @@ def test_quick_context_or_language_mismatch_never_authorizes_confirmation(cold_i
         pending.future.result(timeout=2)
     assert "commitString" not in command(t.service, 10)
     assert t.service.draft.text == "晚安"
+
+def type_command(service, text):
+    for char in text:
+        code = 0xBF if char == "/" else ord(char.upper())
+        key = event(code, modifiers=(16,) if char.isupper() else ())
+        key.charCode = ord(char)
+        reply = dispatch(service, key)
+        assert "commitString" not in reply
+    return reply["showMessage"]["message"]
+
+
+@pytest.mark.parametrize("alias, language", [
+    ("ko", "ko"), ("kor", "ko"), ("Kr", "ko"), ("ja", "ja"),
+    ("jan", "ja"), ("JPN", "ja"), ("Jp", "ja"), ("en", "en"), ("eng", "en"),
+    ("1", "en"), ("2", "ja"), ("3", "ko"),
+])
+def test_aliases_are_consumed_before_rime_and_preserve_hash(java_native, alias, language):
+    t = java_native
+    command(t.service, 7)
+    dispatch(t.service, event(32, selection="晚安"))
+    draft = t.service.draft
+    original = draft.original_text_sha256, draft.version
+    t.service.processKey = Mock(side_effect=AssertionError("command reached Rime"))
+    result = type_command(t.service, "/U " + alias + ("" if alias.isnumeric() else " "))
+    assert "已切换到" + t.control.LANGUAGES[language] in result
+    assert draft.text == "晚安" and original == (draft.original_text_sha256, draft.version)
+    assert t.service._language == language and not t.service._command_text
+    t.commands._actions.join()
+    t.control.save_language.assert_called_once_with(language)
+    assert t.settings["target"] == language
+
+
+def test_command_edit_escape_unknown_and_literal_slash(java_native):
+    t, ime = java_native, java_native.service
+    assert dispatch(ime, event(47, selection="/"))["commitString"] == "/"
+    command(ime, 7)
+    dispatch(ime, event(32, selection="晚安"))
+    assert "3 韩语" in type_command(ime, "/u ")
+    type_command(ime, "jx")
+    dispatch(ime, event(8))
+    assert "日语" in type_command(ime, "an ")
+    assert "命令无效" in type_command(ime, "/u de ")
+    type_command(ime, "/u ko")
+    dispatch(ime, event(27))
+    assert ime.translation_mode and not ime._command_text and ime._language == "ja"
+    t.commands._actions.join()
+    t.control.save_language.assert_called_once_with("ja")
+    type_command(ime, "//")
+    assert ime.draft.text == "晚安/" and not ime._command_text
+    dispatch(ime, event(78, preedit="ni"))
+    dispatch(ime, event(47, preedit="ni/"))
+    assert ime.spelling == "ni/" and not ime._command_text
+
+
+def test_only_empty_sentence_can_open_settings(java_native):
+    t, ime = java_native, java_native.service
+    command(ime, 7)
+    dispatch(ime, event(32, selection="晚安"))
+    assert "请先确认或取消" in type_command(ime, "/settings ")
+    assert ime.translation_mode and ime.draft.text == "晚安"
+    t.control.open_settings.assert_not_called()
+    dispatch(ime, event(8))
+    dispatch(ime, event(8))
+    assert "打开 Mix 设置" in type_command(ime, "/settings ")
+    assert not ime.translation_mode
+    t.commands._actions.join()
+    t.control.open_settings.assert_called_once_with()
+
+
+def test_language_save_failure_never_claims_it_was_persisted(java_native, monkeypatch):
+    t = java_native
+    t.control.save_language.side_effect = RuntimeError("unavailable")
+    notices, done = [], Event()
+
+    def notify(message, editor, stopped):
+        notices.append(message)
+        done.set()
+
+    monkeypatch.setattr(t.commands, "_toast", notify)
+    command(t.service, 7)
+    assert "已保存" not in type_command(t.service, "/u jan ")
+    assert done.wait(2) and "未保存" in notices[-1]
+    assert t.settings["target"] == "en"
+
+
+def test_old_english_response_cannot_replace_japanese_or_korean(cold_ime, monkeypatch):
+    t, ime = cold_ime, cold_ime.service
+    monkeypatch.setattr(t.commands, "_toast", lambda *args: None)
+    sent = Event()
+    normal = t.reply
+
+    def reply(request):
+        expected = request["payload"]["explicit_target"]["language"]
+        proposal = normal(request)
+        if expected == "en":
+            sent.set()
+            assert t.allow_response.wait(3)
+        else:
+            proposal["payload"]["target"]["language"] = expected
+            proposal["payload"]["translated_text"] = {"ja": "おやすみなさい", "ko": "잘 자요!"}[expected]
+        return proposal
+
+    t.reply = reply
+    english = start_cold(t)
+    t.publish()
+    assert sent.wait(2)
+    for alias, expected in [("jan", "おやすみなさい"), ("kor", "잘 자요!")]:
+        t.shown.clear()
+        type_command(ime, "/u " + alias + " ")
+        assert "commitString" not in command(ime, 10)
+        assert ime.draft.text == "晚安" and english.stopped.is_set()
+        command(ime, 8)
+        assert t.shown.wait(2) and expected in t.messages[-1]
+    t.allow_response.set()
+    assert english.future.result(timeout=2) == "Good night!"
+    assert all("Good night!" not in frame for frame in t.messages)
+    assert command(ime, 10)["commitString"] == "잘 자요!"
+    assert [r["payload"]["original_text"] for r in t.requests] == ["晚安"] * 3
+    t.commands._actions.join()
+    assert t.settings["target"] == "ko"
+    assert "快捷翻译 · 韩语" in command(ime, 7)["showMessage"]["message"]

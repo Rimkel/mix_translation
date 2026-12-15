@@ -328,6 +328,8 @@ from threading import Event
 displayed = Event()
 rendered = []
 def display(message, editor, stopped, active, shown, duration):
+    if duration == 4:
+        return  # Preference notification, not a proposal.
     assert active()
     rendered.append(message)
     shown()
@@ -342,7 +344,7 @@ commits = []
 def press(code, ctrl=False):
     keys = [0] * 256
     keys[17] = 128 if ctrl else 0
-    char = code + 32 if 65 <= code <= 90 else code if code <= 57 else 0
+    char = code + 32 if 65 <= code <= 90 else 47 if code == 0xBF else code if code <= 57 else 0
     packet = dict(keyCode=code, charCode=char, repeatCount=1, scanCode=0,
                   keyStates=keys, isExtended=False)
     for direction, value in (("Down", 128), ("Up", 0)):
@@ -428,8 +430,9 @@ def test_embedded_one_f8_cold_quick_preview(embedded, monkeypatch):
         pytest.skip("Build the sibling Java service for this integration check")
     monkeypatch.syspath_prepend(str(project))
     from integration.desktop_ipc import Channel, api
-    from integration.native_session import native_session
-    from integration.service import JavaService, stop_process
+    from integration.desktop_settings import Settings
+    from integration.manager import Engine
+    from integration.service import stop_process
 
     package, _ = embedded
     profile = package.parent / "MixTranslationIME"
@@ -440,54 +443,66 @@ def test_embedded_one_f8_cold_quick_preview(embedded, monkeypatch):
 from input_methods.mix_translation import java_preview
 assert java_preview.binding() is None
 assert "快捷翻译 · 英语" in press(118, True)["showMessage"]["message"]
-for key in b"WANAN":
-    result = press(key)
-options = [s.split("    〔")[0].strip() for s in result["candidateList"]]
-press(49 + options.index("晚安"))
-assert ime.draft.text == "晚安"
+def good_night():
+    for key in b"WANAN":
+        result = press(key)
+    options = [s.split("    〔")[0].strip() for s in result["candidateList"]]
+    press(49 + options.index("晚安"))
+    assert ime.draft.text == "晚安"
+good_night()
 assert "正在启动" in press(119, True)["showMessage"]["message"]
 assert not commits
-(Path(sys.argv[1]) / "first-f8").touch()
 assert ime._pending.future.result(timeout=40) == "Good night!"
 assert displayed.wait(2) and not commits
 assert "快捷翻译 · 英语" in rendered[0] and "Good night!" in rendered[0]
 press(121, True)
 press(121, True)
 assert commits == ["Good night!"] and not ime.translation_mode
+press(118, True)
+good_night()
+for alias, expected in [("JAN", "おやすみなさい"), ("KOR", "잘 자요!")]:
+    displayed.clear()
+    press(0xBF)
+    for key in ("U " + alias + " ").encode("ascii"):
+        press(key)
+    press(121, True)
+    assert ime.draft.text == "晚安" and commits == ["Good night!"]
+    press(119, True)
+    assert ime._pending.future.result(timeout=5) == expected
+    assert displayed.wait(2) and expected in rendered[-1]
+press(121, True)
+assert commits == ["Good night!", "잘 자요!"]
+from input_methods.mix_translation import ime_commands
+ime_commands._actions.join()
 ime.handleRequest(dict(method="onDeactivate"))
 """, encoding="utf-8")
     with ExitStack() as stack:
         channel = Channel(profile)
         stack.callback(channel.close)
-        status = dict(state="idle", hotkeys=api.KEYS, target="en", smart={})
+        engine = Engine(profile, model="mock")
+        settings = Settings(profile)
+        stack.callback(engine.close)
         requested = []
+
+        def status():
+            return dict(engine.status(), hotkeys=api.KEYS, target=settings.data["target"], smart={})
 
         def dispatch(row):
             requested.append(row)
-            if status["state"] == "idle":
-                status.update(state="starting")
+            if row["action"] == "language":
+                settings.save(dict(settings.data, target=row["target"]))
+            else:
+                engine.prepare()
 
-        channel.publish(status)
+        channel.publish(status())
         child = subprocess.Popen([str(PYTHON), "-B", "-X", "utf8", str(script), str(profile)], cwd=package)
         stack.callback(stop_process, child)
         deadline = time.monotonic() + 65
         while child.poll() is None and time.monotonic() < deadline:
-            channel.process(dispatch, lambda: status)
-            channel.publish(status)
-            if len(requested) >= 2 and status["state"] == "starting" and (profile / "first-f8").is_file():
-                # Java only starts after both the prewarm and F8 have arrived.
-                from concurrent.futures import ThreadPoolExecutor
-                pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
-                startup = pool.submit(JavaService(package.parent / "quick-java", model="mock").start)
-                while not startup.done():
-                    channel.publish(status)
-                    time.sleep(.04)
-                service = startup.result()
-                stack.callback(service.close)
-                instance = service.ready["instance_id"]
-                stack.enter_context(native_session(service, "quick-" + instance, "zh-CN", "mock", enabled=True))
-                status.update(state="ready", instance_id=instance)
-                channel.publish(status)
+            channel.process(dispatch, status)
+            channel.publish(status())
             time.sleep(.02)
         assert child.poll() == 0
-        assert requested == [dict(version=api.VERSION, action="prepare")] * 2
+        assert requested[:2] == [dict(version=api.VERSION, action="prepare")] * 2
+        assert [row["target"] for row in requested if row["action"] == "language"] == ["ja", "ko"]
+        assert Settings(profile).data["target"] == "ko"

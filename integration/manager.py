@@ -78,10 +78,10 @@ class Engine:
     def ensure_service(self):
         """Polled by the selector after confirmation, never while selecting."""
         with self.lock:
-            if self.state in ("failed", "stopping", "stopped"):
+            if self.state in ("stopping", "stopped") or (self.state == "failed" and monotonic() < self.retry):
                 raise RuntimeError(self.message)
             if self.info:
-                self.deadline = monotonic() + self.idle
+                self.deadline = max(self.deadline, monotonic() + self.idle)
                 return dict(self.info)
         self.prepare()
         return None

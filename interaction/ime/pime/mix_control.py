@@ -43,12 +43,38 @@ def preferences(data):
     return dict(target=data["target"], hotkeys=keys)
 
 
+def defaults():
+    return dict(version=VERSION, target="en", hotkeys=dict(KEYS), login=True, self_authors="我",
+                ocr_languages="base", opacity=90)
+
+
+def validated(data):
+    if (not isinstance(data, dict) or data.keys() != defaults().keys()
+            or type(data["version"]) is not int or data["version"] != VERSION
+            or type(data["login"]) is not bool or type(data["opacity"]) is not int
+            or not 40 <= data["opacity"] <= 100 or data["ocr_languages"] not in ("base", "base,ko")
+            or not isinstance(data["self_authors"], str) or len(data["self_authors"]) > 200
+            or not data["self_authors"].isprintable()
+            or not isinstance(data["hotkeys"], dict)
+            or any(type(value) is not str for value in data["hotkeys"].values())
+            or not isinstance(data["target"], str)):
+        raise ValueError("设置无效，请检查昵称、透明度和快捷键")
+    names = [n.strip() for n in data["self_authors"].replace("，", ",").split(",") if n.strip()]
+    names = list(dict.fromkeys(["我", *names]))
+    if len(",".join(names)) > 200:
+        raise ValueError("昵称列表过长")
+    return {**data, **preferences(data), "self_authors": ",".join(names)}
+
+
 def seed(profile):
     """Read once at backend startup, before accepting TSF requests."""
     global _cache
     try:
         with (profile / "settings.json").open("rb") as stream:
-            data = json.loads(stream.read(8193))
+            raw = stream.read(8193)
+            if len(raw) > 8192:
+                return
+            data = validated(json.loads(raw))
         if data["version"] == VERSION:
             _cache = preferences(data)
     except (KeyError, ValueError, TypeError, AttributeError, OSError, RecursionError):
@@ -77,6 +103,14 @@ def _profile():
 
 
 def snapshot():
+    for _ in range(2):
+        row = _read()
+        if row is not None:
+            return row
+    return dict(_cache, smart={}, instance_id=None, state="stopped")
+
+
+def _read():
     try:
         page = SharedMemory(name="Local\\" + address(_profile()))
         try:
@@ -92,8 +126,7 @@ def snapshot():
             if row["version"] == VERSION and monotonic() - row["tick"] < 2:
                 return _remember(row)
     except (KeyError, ValueError, TypeError, OSError, AttributeError, RecursionError):
-        pass
-    return dict(_cache, smart={}, instance_id=None, state="stopped")
+        return dict(_cache, smart={}, instance_id=None, state="stopped")
 
 
 def _remember(row):
@@ -154,6 +187,8 @@ def _send(action, **fields):
     while True:
         try:
             return request(profile, action, **fields)
+        except (EOFError, ValueError, TypeError, KeyError):
+            raise RuntimeError("管理器响应无效，请检查版本或稍后重试") from None
         except OSError as exc:
             if monotonic() >= deadline:
                 raise RuntimeError("无法连接管理器，请从开始菜单打开 Mix 后重试") from None
@@ -169,6 +204,8 @@ def prepare():
     while state["state"] == "starting" and monotonic() < deadline:
         sleep(.08)
         state = snapshot()
+        if state["state"] == "stopped":
+            state = _send("status")
     if state["state"] != "ready":
         raise RuntimeError(state.get("message") or "服务尚未就绪，请稍后重新预览")
     return state

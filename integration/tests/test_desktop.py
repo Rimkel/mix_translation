@@ -81,3 +81,26 @@ def test_manager_cold_concurrent_and_shutdown(tmp_path, monkeypatch):
 def test_strict_control_envelope(row):
     with pytest.raises(ValueError):
         validate(row)
+
+
+def test_language_restarts_and_atomic_failure(tmp_path, monkeypatch):
+    store = Settings(tmp_path)
+    assert store.data == defaults()
+    for target in ("ja", "ko"):
+        store.save(dict(store.data, target=target))
+        assert Settings(tmp_path).data["target"] == target
+    with pytest.raises(ValueError):
+        store.save(dict(store.data, target="ru"))
+    monkeypatch.setattr(os, "replace", lambda *_: (_ for _ in ()).throw(PermissionError()))
+    with pytest.raises(PermissionError):
+        store.save(dict(store.data, target="en"))
+    assert store.data["target"] == Settings(tmp_path).data["target"] == "ko"
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("raw", ["!", "null", "[]", '{"version":0}', "x" * 8193])
+def test_corrupt_preferences_safe(tmp_path, raw):
+    (tmp_path / "settings.json").write_text(raw)
+    store = Settings(tmp_path)
+    assert store.warning and store.data["target"] == "en"
+    assert not store.data["login"] and store.data["hotkeys"] == api.KEYS
