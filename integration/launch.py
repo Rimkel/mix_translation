@@ -16,7 +16,7 @@ from uuid import uuid4
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from integration.capture_bridge import run_bridge
+from integration.capture_bridge import capture_environment, run_bridge
 from integration.analyze_latency import analyze
 from integration.service import JavaService, NO_WINDOW, ROOT, python_for, stop_process
 from integration.native_session import native_session, native_status
@@ -66,7 +66,7 @@ def capture_command(args, python, run_dir):
         if args.region is None:
             args.region = run_dir / "capture-region.json"
             result = subprocess.run([str(python), *base, "select-region", "--output", str(args.region)], cwd=ROOT,
-                                    creationflags=NO_WINDOW)
+                                    env=capture_environment(), creationflags=NO_WINDOW)
             if result.returncode or not args.region.is_file():
                 raise RuntimeError("Region selection was cancelled or failed")
         return base + ["live", "--region", str(args.region.resolve()), "--session-id", args.session,

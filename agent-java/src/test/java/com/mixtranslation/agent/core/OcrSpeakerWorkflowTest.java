@@ -1,6 +1,8 @@
 package com.mixtranslation.agent.core;
 
 import com.mixtranslation.agent.model.ReplyTargetModel;
+import com.mixtranslation.agent.model.MockTranslationModel;
+import com.mixtranslation.agent.model.MockReplyTargetModel;
 import com.mixtranslation.agent.protocol.Events.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +28,24 @@ class OcrSpeakerWorkflowTest {
     private Event row(String session, String event, String id, int revision, String text, String author) {
         return f.event("chat.observed", event, session, null,
                 new ChatObserved(id, revision, text, author, null, "ocr", TestFixtures.TIME, .95, null));
+    }
+
+    @Test void simulatorFixtureSupportsTwoRecipientsAndManualDisambiguationWithNoSelfReply() {
+        var mock = new TestFixtures(new MockTranslationModel(), 32, 12000, new MockReplyTargetModel());
+        mock.process(row("mia", "Mia: I'm going to eat dinner."));
+        mock.process(row("yuki", "ユキ: おやすみなさい"));
+        assertTrue(mock.workflow.process(row("self", "我: Good night!")).isEmpty());
+        var meal = mock.process(mock.draft("meal", "吃完饭再一起玩", null, null));
+        assertEquals(new Target("mia", "Mia", "en"), mock.codec.payload(meal, DraftProposed.class).target());
+        var night = mock.process(mock.draft("night", "晚安", null, null));
+        assertEquals(new Target("yuki", "ユキ", "ja"), mock.codec.payload(night, DraftProposed.class).target());
+        var ambiguous = mock.process(mock.draft("choose", "好", null, null));
+        var choice = mock.codec.payload(ambiguous, DraftProposed.class);
+        assertEquals("needs_selection", choice.status());
+        assertNull(choice.translatedText());
+        assertEquals(List.of("mia", "yuki"), choice.candidates().stream().map(Target::messageId).toList());
+        var selected = mock.process(mock.draft("selected", "好", null, new ExplicitTarget("yuki", null)));
+        assertEquals("わかった。", selected.payload().path("translated_text").asText());
     }
 
     @Test void ownEchoConsumesNeitherModelCallsNorCandidateBudget() {

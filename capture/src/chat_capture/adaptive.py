@@ -89,6 +89,7 @@ class AdaptiveLiveFrames:
                 with factory(device_idx=region["device_idx"], output_idx=region["output_idx"]) as source:
                     region = validate_region(region, source.info)
                     capture_area = VisibleCapture(source, region, self.summary)
+                    control = getattr(self.args, "control", None)
                     self.summary["output_info"] = source.info
                     if self.args.save_frames:
                         archive = FrameArchive(self.args.save_frames, capture_area.region, source.info)
@@ -107,7 +108,7 @@ class AdaptiveLiveFrames:
                             self._wait(delay)
                             continue
                         begin = perf_counter()
-                        image = capture_area.grab()
+                        image = control.grab(capture_area) if control else capture_area.grab()
                         captured_at = timestamp()
                         capture_ms = (perf_counter()-begin)*1000
                         now = monotonic()

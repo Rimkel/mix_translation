@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from integration.capture_bridge import BridgeError, MAX_BYTES, _collect_batch, _Queued, run_bridge
+from integration.capture_bridge import BridgeError, CaptureControl, MAX_BYTES, _collect_batch, _Queued, run_bridge
 
 
 def observation(index=1, text="Alice: 晚饭吃什么？ お風呂に行きます。"):
@@ -113,6 +113,123 @@ class CaptureBridgeTests(unittest.TestCase):
         self.assertEqual(result, {"journaled": 4, "posted": 4, "translated": 4, "duplicates": 0, "pending": 0})
         self.assertEqual(len(self.responses.read_bytes().splitlines()), 4)
         self.assertIn("一起吃饭吧", self.responses.read_text(encoding="utf-8"))
+
+    def test_private_transport_skips_own_rows_and_counts_only_ready_as_translated(self):
+        rows = [observation(i, text) for i, text in enumerate(
+            ("我：Hi", " Ｍｉｘ ： 晚安", "Hello!", "Mia: 我：Hello", "我://example", "Mix: Test"))]
+        for row in rows[:-1]:
+            row["payload"]["source"] = "ocr"
+        rows[2]["payload"]["author_hint"] = "Mix"
+        self.write(*rows)
+
+        def responder(raw):
+            event = json.loads(raw)
+            if event["event_id"] == "obs-3":
+                return ready(raw)
+            if event["event_id"] == "obs-4":
+                return 204, b"", "application/json"
+            result = translation(event)
+            result["payload"].update(status="failed", translated_text=None,
+                                     error={"code": "timeout", "message": "private"})
+            return 200, encoded(result), "application/json"
+
+        with server(responder) as (http, url):
+            counts = run_bridge(backend_url=url, session_id="bridge-test", input_path=self.input,
+                                self_authors="我, Mix")
+        self.assertEqual([json.loads(row) for row in http.requests], rows[3:])
+        self.assertEqual(counts, {"observed": 6, "skipped_self": 3, "failed": 1,
+                                  "journaled": 0, "posted": 3, "translated": 1,
+                                  "duplicates": 1, "pending": 0})
+        self.assertEqual(list(self.root.iterdir()), [self.input])
+        with self.assertRaises(BridgeError):
+            run_bridge(backend_url=url, session_id="bridge-test", input_path=self.input,
+                       response_journal=self.responses)
+        self.assertFalse(self.responses.exists())
+
+    def test_private_transport_reports_uncertain_delivery_without_plaintext_journals(self):
+        self.write(observation(1))
+        with server(lambda _: (503, b"sensitive text", "text/plain")) as (_, url):
+            with self.assertRaises(BridgeError) as caught:
+                run_bridge(backend_url=url, session_id="bridge-test", input_path=self.input)
+        self.assertEqual(caught.exception.counts["pending"], 1)
+        self.assertEqual(caught.exception.counts["journaled"], 0)
+        self.assertNotIn("sensitive", str(caught.exception))
+        self.assertEqual(list(self.root.iterdir()), [self.input])
+
+    def test_managed_child_pauses_and_stops_while_a_post_is_still_pending(self):
+        region = {"config_version": "1", "coordinate_space": "output_pixels", "backend": "dxcam",
+                  "left": 0, "top": 0, "width": 1, "height": 1, "output_width": 2, "output_height": 2,
+                  "device_idx": 0, "output_idx": 0, "created_at": "2026-12-16T01:00:00+08:00",
+                  "target_window": {"hwnd": 123, "pid": 456}}
+        control = CaptureControl(region)
+        child = self.root / "fake-live.py"
+        frames = self.root / "numeric-test-counter"
+        src = Path(__file__).resolve().parents[2] / "capture/src"
+        child.write_text(
+            "import os, sys, time\n"
+            "assert 'DEEPSEEK_API_KEY' not in os.environ\n"
+            "assert 'MIX_SELF_AUTHORS' not in os.environ\n"
+            f"sys.path.insert(0, {str(src)!r})\n"
+            "from chat_capture.live import GracefulStop\n"
+            "from chat_capture.managed import LiveControl\n"
+            "stop = GracefulStop()\ncontrol = LiveControl(stop)\n"
+            f"assert control.connect() == {region!r}\n"
+            "class Guard:\n"
+            "    def pause(self): pass\n"
+            "    def grab(self):\n"
+            f"        with open({str(frames)!r}, 'ab') as f: f.write(b'1')\n"
+            "        return object()\n"
+            "guard = Guard()\n"
+            f"sys.stdout.buffer.write({encoded(observation(1))!r} + b'\\n')\n"
+            f"sys.stdout.buffer.write({encoded(observation(2))!r} + b'\\n')\n"
+            "while not stop.requested:\n    control.grab(guard)\n    time.sleep(.02)\n", encoding="utf-8")
+        sent, finish = Event(), Event()
+
+        def stall(raw):
+            sent.set()
+            finish.wait(5)
+            return ready(raw)
+
+        def await_status(state):
+            deadline = time.monotonic() + 3
+            while control.status != state and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(control.status, state)
+
+        outcome = {}
+
+        def work():
+            outcome.update(run_bridge(backend_url=url, session_id="bridge-test", control=control,
+                                      capture_python=sys.executable, capture_args=[child], timeout=8))
+
+        with (server(stall) as (http, url), patch.dict(os.environ, DEEPSEEK_API_KEY="not-for-child",
+                                                      MIX_SELF_AUTHORS="private")):
+            worker = Thread(target=work, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(sent.wait(4))
+                await_status("capturing")
+                control.pause(True)
+                await_status("paused")
+                paused_at = frames.stat().st_size
+                time.sleep(.1)
+                self.assertEqual(frames.stat().st_size, paused_at)
+                control.pause(False)
+                await_status("capturing")
+                self.assertGreater(frames.stat().st_size, paused_at)
+                control.close()
+                await_status("stopped")
+                stopped_at = frames.stat().st_size
+                time.sleep(.1)
+                self.assertEqual(frames.stat().st_size, stopped_at)
+            finally:
+                control.close()
+                finish.set()
+                worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(len(http.requests), 1)
+            self.assertEqual(outcome["posted"], 1)
+            self.assertFalse(self.journal.exists())
 
     def test_duplicate_ack_204_and_same_event_identity(self):
         event = observation()

@@ -1,5 +1,31 @@
 # 对话内容获取模块
 
+## Mix 智能会话
+
+普通拼音和快捷翻译不加载识别组件。启动 Mix 管理器后，可从托盘开启智能会话，也可按默认 **Ctrl+Alt+O**。首次开启会说明屏幕快照和模型处理范围。确认后，在当前屏幕快照上拖选同一个窗口内完整的聊天记录，避开输入框、头像和其他隐私内容。按 Enter 确认选区后才开始持续识别，按 Esc 取消。框选快照只保留在进程内存里。
+
+- 默认每秒最多抓取 2 次，使用 balanced 模式和中英日基础识别。设置中的本人昵称和韩语识别选项在下次确认选区时生效。识别出的本人前缀会被过滤，漏识别或误识别仍可能导致回译。
+- 遮挡或最小化时暂停，恢复可见后继续。目标窗口关闭后请按默认 **Ctrl+Alt+R** 重新框选。重选前暂停原采集，取消重选会恢复原会话，确认新选区则创建独立会话。窗口内部广告、动画或部分透明浮层仍可能进入选区。
+- 默认 **Ctrl+Alt+H** 隐藏或找回悬浮窗，隐藏期间仍会采集。再次按 **Ctrl+Alt+O** 或点击控制栏的“停止智能会话”结束采集。停止后仍可快译，管理器重启不会自动采集。
+- 使用 DeepSeek 时，选区识别文字和主动提交的草稿会发给模型。桌面管理器用私有管道传递选区和识别事件，默认不写截图、选区文件、聊天正文或译文日志。已有开发脚本仍会把联调记录写入 `integration/runs`，可能包含正文、选区和草稿。调试后可清理对应的运行目录。
+
+### 构建可选识别组件
+
+在仓库根目录准备 64 位 Python 3.13、基础桌面构建依赖和识别环境。基础快译包不要求安装识别组件。打包前联网准备韩语模型，随后使用本地校验后的模型构建。
+
+```powershell
+py -3.13 -m venv capture/.venv
+.\capture\.venv\Scripts\python.exe -m pip install -r capture/requirements-live-lock.txt
+.\capture\.venv\Scripts\python.exe -B capture/run.py prepare-models --ocr-languages base,ko
+.\interaction\.venv\Scripts\python.exe -B -m integration.bundle --ocr
+```
+
+默认输出到 `release/MixDesktop`。包中的 `ocr/python.exe` 运行 `capture/run.py`，包含独立解释器、锁定的 OCR 依赖和 4 份校验 SHA-256 的模型。构建会离屏验证 Qt 和基础、韩语识别器能否加载，不抓取桌面。可在没有开发环境的目录用样例图测试构建产物。
+
+```powershell
+.\release\MixDesktop\ocr\python.exe -I -B .\release\MixDesktop\capture\run.py image .\capture\samples\frame_001.png --ocr-mode balanced --ocr-languages base,ko
+```
+
 ## 实时 OCR 模式
 
 正常速度的 `live` 默认用 `balanced`。它限制检测长边、按行识别、复用像素完全相同的选区，并对部分低分短片段再读一次。图像、回放和裸 `CaptureConfig()` 默认用 `full`。指定 `--ocr-mode full` 可对照原检测和逐帧推理设置，布局和跟踪修复对两种模式都生效。数据和已知误读见 [评审与基准](diagnostics/realtime/REVIEW.md)。

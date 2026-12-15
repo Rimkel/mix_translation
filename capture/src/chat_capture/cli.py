@@ -276,7 +276,11 @@ def select_region(args):
     from .selector import choose_region
     from .region import save_region
     from .visibility import visible_target
-    if args.output.exists() and not args.overwrite:
+    managed = getattr(args, "managed", False)
+    if managed:
+        from .managed import watch_picker
+        watch_picker()
+    elif args.output.exists() and not args.overwrite:
         raise FileExistsError(f"region file exists; use --overwrite to replace it: {args.output}")
     with DXcamSource(device_idx=args.device_idx, output_idx=args.output_idx) as source:
         deadline = monotonic()+5
@@ -298,9 +302,11 @@ def select_region(args):
     selected["target_window"] = visible_target(windows, selected)
     if selected["target_window"] is None:
         raise ValueError("选区跨窗口或被遮挡，请将聊天窗口完整露出并重新框选")
-    save_region(args.output, selected, overwrite=args.overwrite)
+    if not managed:
+        save_region(args.output, selected, overwrite=args.overwrite)
     write_jsonl(sys.stdout, selected)
-    print(f"Region saved: {args.output}", file=sys.stderr)
+    if not managed:
+        print(f"Region saved: {args.output}", file=sys.stderr)
     return 0
 
 
@@ -342,12 +348,14 @@ def parser():
     fixture = sub.add_parser("fixture", parents=[common], help="pipeline-only boxed OCR fixture; NOT real OCR")
     fixture.add_argument("path", type=Path)
     live = sub.add_parser("live", parents=[common], help="capture saved screen region and export real OCR until stopped")
+    live.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
     live.add_argument("--fps", type=float, default=2.0, help="capture target rate; adaptive capture continues while OCR is busy")
     live.add_argument("--duration", type=float, default=0.0, help="soft duration limit in seconds; 0 = unlimited")
     live.add_argument("--max-frames", type=int, default=0, help="raw capture limit in adaptive mode, processed limit in all mode; 0 = unlimited")
     live.add_argument("--capture-timeout", type=float, default=5.0)
     live.add_argument("--save-frames", type=Path, help="new directory for cropped PNGs and replayable manifest")
     select = sub.add_parser("select-region", help="drag a rectangle on a fresh output screenshot and save region config")
+    select.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
     select.add_argument("--output", type=Path, default=Path("capture/config/region.json"))
     select.add_argument("--device-idx", type=int, default=0)
     select.add_argument("--output-idx", type=int, default=0)
@@ -410,10 +418,17 @@ def main(argv=None):
             if path and str(path) == "-":
                 raise ValueError("metrics and trace require files; stdout is reserved for events")
         if args.command == "live":
-            if args.region is None:
+            if args.region is None and not args.managed:
                 parser().error("live requires --region from select-region")
             validate_options(args)
             stop = GracefulStop()
+            if args.managed:
+                if (args.sampling != "adaptive" or args.region or args.save_frames or args.trace
+                        or args.metrics or args.output or args.post_url):
+                    raise ValueError("Managed capture requires private adaptive transport")
+                from .managed import LiveControl
+                args.control = LiveControl(stop)
+                args.region = args.control.connect()
             with stop.signals():
                 return run(args, stop=stop)
         return run(args)

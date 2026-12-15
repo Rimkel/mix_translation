@@ -1,4 +1,4 @@
-"""Durable, ordered capture JSONL -> Java HTTP bridge (standard library only)."""
+"""Ordered capture JSONL -> Java HTTP bridge with optional replay journals."""
 from __future__ import annotations
 
 import argparse
@@ -11,11 +11,13 @@ import math
 import os
 from pathlib import Path
 from queue import Empty, Full, Queue
+import re
 import signal
 import subprocess
 import sys
 from threading import Event, Lock, Thread
 import time
+import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -26,6 +28,97 @@ MAX_BATCH_SIZE = 3
 _BATCH_PREFIX = b'{"events":['
 _BATCH_SUFFIX = b']}'
 _BATCH_WAIT = .012
+
+
+def capture_environment():
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    env.pop("DEEPSEEK_API_KEY", None)
+    env.pop("MIX_SELF_AUTHORS", None)
+    return env
+
+
+def _normalized(text):
+    return unicodedata.normalize("NFKC", text).strip()
+
+
+def _own_observation(event, names):
+    """Filter configured OCR display names before transfer. Never match a body substring."""
+    payload = event["payload"]
+    if payload["source"] != "ocr" or not names:
+        return False
+    author = _normalized(payload.get("author_hint") or "")
+    if not author:
+        match = re.match(r"([^\r\n:]{1,64}?)\s*:(?![:/])\s*\S", _normalized(payload["raw_text"]))
+        if not match:
+            return False
+        author = match[1].strip()
+    return author in names
+
+
+class CaptureControl:
+    """One-shot private child channel. Re-selection keeps the tracker's state on cancel."""
+
+    def __init__(self, region):
+        self.region = region
+        self.stop = Event()
+        self._paused = Event()
+        self.status = "starting"
+        self._child = None
+        self._lock = Lock()
+
+    def attach(self, child):
+        with self._lock:
+            if self.stop.is_set():
+                child.terminate()
+                return
+            self._child = child
+            child.stdin.write(json.dumps(self.region, ensure_ascii=True).encode("ascii") + b"\n")
+            if self._paused.is_set():
+                child.stdin.write(b"P")
+            child.stdin.flush()
+
+    def monitor(self, stream):
+        # Drop library diagnostics, OCR and arbitrary exception text. Only
+        # state transitions from this owned process cross into the tray.
+        for line in iter(lambda: stream.readline(4096), b""):
+            if line.strip() in (b"MIX_CAPTURE:capturing", b"MIX_CAPTURE:blocked", b"MIX_CAPTURE:paused"):
+                self.status = line.strip().split(b":")[1].decode("ascii")
+        self.status = "stopped"
+
+    def pause(self, paused):
+        with self._lock:
+            if self.stop.is_set() or self._paused.is_set() == paused:
+                return
+            if paused:
+                self._paused.set()
+            else:
+                self._paused.clear()
+            if self._child:
+                try:
+                    self._child.stdin.write(b"P" if paused else b"R")
+                    self._child.stdin.flush()
+                except (OSError, ValueError):
+                    self.status = "stopped"
+
+    def wait_to_post(self):
+        while self._paused.is_set() and not self.stop.wait(.05):
+            pass
+
+    def close(self):
+        self.stop.set()
+        with self._lock:
+            child, self._child = self._child, None
+            if child is not None and child.poll() is None:
+                try:
+                    child.stdin.close()  # Also notifies the interpreter behind a venv launcher.
+                except OSError:
+                    pass
+                # Product mode has no file journals to drain. Stop grabbing
+                # even if the bridge owner is waiting on an in-flight POST.
+                try:
+                    child.terminate()
+                except OSError:
+                    pass
 
 
 class BridgeError(RuntimeError):
@@ -336,11 +429,15 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 """
 
 
-def run_bridge(*, backend_url: str, session_id: str, journal,
+def run_bridge(*, backend_url: str, session_id: str, journal=None,
                input_path=None, capture_python=None, capture_args=None,
                timeout: float = 40.0, response_journal=None, timing_path=None,
-               stop_event: Event | None = None, batch_size: int = 1) -> dict[str, int]:
-    """Forward observations, retaining every validated event before HTTP.
+               stop_event: Event | None = None, batch_size: int = 1,
+               control: CaptureControl | None = None, self_authors="") -> dict[str, int]:
+    """Forward observations. A non-null journal enables durable developer replay.
+
+    Without a journal no observation or response is persisted. In this mode
+    pending counts unacknowledged non-self observations, not replayable lines.
 
     ``capture_args`` begins with a Python script path (normally capture/run.py).
     A bounded reader queue decouples pipe draining from HTTP; beyond 32 queued
@@ -354,6 +451,18 @@ def run_bridge(*, backend_url: str, session_id: str, journal,
     through coalescing, approximate depth and shared batch POST duration.
     """
     counts = {"journaled": 0, "posted": 0, "translated": 0, "duplicates": 0, "pending": 0}
+    private = journal is None
+    if private:
+        counts.update(observed=0, skipped_self=0, failed=0)
+        if response_journal is not None:
+            raise BridgeError("response_journal_requires_journal", counts)
+    if control is not None:
+        if not private or capture_python is None or stop_event is not None:
+            raise BridgeError("invalid_managed_transport", counts)
+        stop_event = control.stop
+    names = {_normalized(name) for name in self_authors.split(",") if name.strip()}
+    if names and not private:
+        raise BridgeError("self_filter_requires_private_mode", counts)
     if not _nonblank(session_id):
         raise BridgeError("invalid_session_id", counts)
     if type(batch_size) is not int or not 1 <= batch_size <= MAX_BATCH_SIZE:
@@ -362,7 +471,7 @@ def run_bridge(*, backend_url: str, session_id: str, journal,
         raise BridgeError("choose_one_input_mode", counts)
     if capture_python is not None and (not capture_args or str(capture_args[0]).startswith("-")):
         raise BridgeError("capture_args_require_script", counts)
-    paths = [Path(journal).resolve()]
+    paths = [] if private else [Path(journal).resolve()]
     if response_journal is not None:
         paths.append(Path(response_journal).resolve())
     if input_path is not None:
@@ -391,6 +500,11 @@ def run_bridge(*, backend_url: str, session_id: str, journal,
     signal_lock = Lock()
     stop_sent = False
 
+    def summary():
+        total = counts["observed"] - counts["skipped_self"] if private else counts["journaled"]
+        counts["pending"] = total - counts["posted"]
+        return dict(counts)
+
     def stopping():
         return stop_event.is_set() or abort.is_set()
 
@@ -400,6 +514,9 @@ def run_bridge(*, backend_url: str, session_id: str, journal,
             if child is None or child.poll() is not None or stop_sent:
                 return
             stop_sent = True
+            if control:
+                control.close()
+                return
             try:
                 child.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
             except (OSError, ValueError):
@@ -415,7 +532,7 @@ def run_bridge(*, backend_url: str, session_id: str, journal,
 
     try:
         with ExitStack() as stack:
-            observed_log = _append_file(stack, journal)
+            observed_log = None if private else _append_file(stack, journal)
             translated_log = _append_file(stack, response_journal) if response_journal is not None else None
             timings = _TimingLog(timing_path) if timing_path is not None else None
             if timings is not None:
@@ -424,20 +541,31 @@ def run_bridge(*, backend_url: str, session_id: str, journal,
                 source = stack.enter_context(Path(input_path).open("rb"))
             else:
                 flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-                env = dict(os.environ, PYTHONIOENCODING="utf-8")
-                env.pop("DEEPSEEK_API_KEY", None)
-                child = subprocess.Popen([str(capture_python), "-u", "-c", _CHILD_WRAPPER,
+                if control and os.name == "nt":
+                    flags = subprocess.CREATE_NO_WINDOW
+                isolation = ["-I", "-B"] if control else []
+                child = subprocess.Popen([str(capture_python), *isolation, "-u", "-c", _CHILD_WRAPPER,
                                           *map(str, capture_args)], stdout=subprocess.PIPE,
-                                         stderr=None, stdin=subprocess.DEVNULL, creationflags=flags, env=env)
+                                         stderr=subprocess.PIPE if control else subprocess.DEVNULL if private else None,
+                                         stdin=subprocess.PIPE if control else subprocess.DEVNULL,
+                                         creationflags=flags, env=capture_environment())
                 source = child.stdout
+                if control:
+                    stack.enter_context(child)
+                    status = Thread(target=control.monitor, args=(child.stderr,),
+                                    name="capture-status", daemon=True)
+                    status.start()
+                    stack.callback(status.join, 1)
+                    stack.callback(control.close)
+                    control.attach(child)
 
             def read_events():
                 try:
                     while True:
-                        if child is None and stopping():
+                        if (child is None or private) and stopping():
                             break
                         raw = source.readline(MAX_BYTES + 3)
-                        if not raw:
+                        if not raw or (private and stopping()):
                             break
                         content = raw[:-1] if raw.endswith(b"\n") else raw
                         if content.endswith(b"\r"):
@@ -445,9 +573,15 @@ def run_bridge(*, backend_url: str, session_id: str, journal,
                         event = _decode(content)
                         _observed(event, session_id)
                         started = time.monotonic() if timings is not None else None
-                        _write_durable(observed_log, raw)
+                        if private:
+                            counts["observed"] += 1
+                            if _own_observation(event, names):
+                                counts["skipped_self"] += 1
+                                continue
+                        else:
+                            _write_durable(observed_log, raw)
+                            counts["journaled"] += 1
                         journaled = time.monotonic() if timings is not None else None
-                        counts["journaled"] += 1
                         while not stopping():
                             try:
                                 queue.put(_Queued(content, event, started, journaled), timeout=.05)
@@ -476,6 +610,8 @@ def run_bridge(*, backend_url: str, session_id: str, journal,
                             break
                         continue
                     items, carry = _collect_batch(first, queue, completed, batch_size)
+                    if control:
+                        control.wait_to_post()
                     if stopping():
                         break
                     if timings is not None:
@@ -494,11 +630,14 @@ def run_bridge(*, backend_url: str, session_id: str, journal,
                         received = time.monotonic()
                         for item in items:
                             timings.write(item.started, item.journaled, posting, received, depth, len(items))
-                    for row in rows:
+                    for row, result in zip(rows, results):
                         if row is not None and translated_log is not None:
                             _write_durable(translated_log, row)
                         counts["posted"] += 1
-                        counts["duplicates" if row is None else "translated"] += 1
+                        if private and result is not None and result["payload"]["status"] == "failed":
+                            counts["failed"] += 1
+                        else:
+                            counts["duplicates" if row is None else "translated"] += 1
                 if errors:
                     raise errors[0]
             finally:
@@ -527,24 +666,20 @@ def run_bridge(*, backend_url: str, session_id: str, journal,
             if errors:
                 raise errors[0]
     except KeyboardInterrupt:
-        counts["pending"] = counts["journaled"] - counts["posted"]
-        raise BridgeError("interrupted", dict(counts)) from None
+        raise BridgeError("interrupted", summary()) from None
     except BridgeError as exc:
-        counts["pending"] = counts["journaled"] - counts["posted"]
-        exc.counts = dict(counts)
+        exc.counts = summary()
         raise
     except (OSError, ValueError, subprocess.SubprocessError):
-        counts["pending"] = counts["journaled"] - counts["posted"]
-        raise BridgeError("bridge_io_failed", dict(counts)) from None
-    counts["pending"] = counts["journaled"] - counts["posted"]
-    return counts
+        raise BridgeError("bridge_io_failed", summary()) from None
+    return summary()
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend-url", default="http://127.0.0.1:8765/events")
     parser.add_argument("--session-id", default="demo-001")
-    parser.add_argument("--journal", required=True, type=Path)
+    parser.add_argument("--journal", type=Path, help="Opt in to local plaintext observation replay")
     parser.add_argument("--response-journal", type=Path)
     parser.add_argument("--timing-path", type=Path, help="New optional numeric bridge timing JSONL")
     parser.add_argument("--timeout", type=float, default=40)

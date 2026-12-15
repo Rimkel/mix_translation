@@ -21,7 +21,8 @@ public final class MockReplyTargetModel implements ReplyTargetModel {
         entry("シャワーを浴びてきます。", "shower"), entry("シャワーを浴びます。", "shower"),
         entry("お風呂に入ってきます。", "shower"), entry("I'm going to take a shower.", "shower"),
         entry("我要去洗澡。", "shower"), entry("もう寝ます。おやすみ！", "bedtime"),
-        entry("I'm going to bed. Good night!", "bedtime")
+        entry("I'm going to bed. Good night!", "bedtime"),
+        entry("おやすみなさい", "bedtime"), entry("Good night!", "bedtime")
     ));
 
     @Override public Decision identify(String draftText, List<ContextMessage> context) {

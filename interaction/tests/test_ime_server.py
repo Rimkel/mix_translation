@@ -417,6 +417,33 @@ ime.handleRequest(dict(method="onDeactivate"))
             marker.unlink(missing_ok=True)
 
 
+def _load_selected_fixture(project, engine):
+    from http.client import HTTPConnection
+    from urllib.parse import urlsplit
+
+    service = engine.ensure_service()
+    session = "smart-" + uuid4().hex
+    fixture = json.loads((project / "integration/fixtures/mix-ime.json").read_text("utf-8"))
+    timestamp = "2026-12-16T00:00:00Z"
+    for message in fixture["messages"]:
+        event = dict(schema_version="1.0", type="chat.observed", session_id=session,
+                     event_id=message["id"], request_id=None, created_at=timestamp, payload=dict(
+                         message_id=message["id"], revision=1, raw_text=message["text"], author_hint=None,
+                         channel_hint=None, source="ocr", captured_at=timestamp, ocr_confidence=.95))
+        connection = HTTPConnection("127.0.0.1", urlsplit(service["url"]).port, timeout=5)
+        try:
+            connection.request("POST", "/events", json.dumps(event).encode(), {"Content-Type": "application/json"})
+            with connection.getresponse() as reply:
+                if message["id"] == "self":
+                    assert reply.status == 204
+                else:
+                    assert reply.status == 200 and json.load(reply)["payload"]["status"] == "ready"
+        finally:
+            connection.close()
+    return dict(active=True, paused=False, selecting=False, instance_id=service["instance_id"],
+                session_id=session, hwnd=12, pid=34)
+
+
 def test_embedded_one_f8_cold_quick_preview(embedded, monkeypatch):
     """Real x86 Rime, control pipe, Windows mappings and cold Java mock.
 
@@ -475,6 +502,49 @@ press(121, True)
 assert commits == ["Good night!", "잘 자요!"]
 from input_methods.mix_translation import ime_commands
 ime_commands._actions.join()
+
+# Simulate a confirmed selection using a known local transcript. No screen I/O.
+from input_methods.mix_translation import mix_control
+(Path(sys.argv[1]) / "selected").touch()
+for attempt in range(200):
+    if mix_control.snapshot().get("smart", {}).get("active"):
+        break
+    time.sleep(.02)
+def smart_preview(label, text):
+    displayed.clear()
+    press(119, True)
+    assert ime._pending.future.result(timeout=5) == text
+    assert displayed.wait(2) and label in rendered[-1]
+    press(121, True)
+    assert commits[-1] == text
+assert "智能回复 · 自动判断" in press(118, True)["showMessage"]["message"]
+for spelling, word in [("chiwan","吃完"), ("fan","饭"), ("zai","再"), ("yiqi","一起"), ("wan","玩")]:
+    for key in spelling.upper().encode("ascii"):
+        result = press(key)
+    options = [s.split("    〔")[0].strip() for s in result["candidateList"]]
+    press(49 + options.index(word))
+smart_preview("回复 Mia", "Let's play together after you finish eating.")
+press(118, True)
+good_night()
+smart_preview("回复 ユキ", "おやすみなさい")
+press(118, True)
+good_night()
+press(0xBF)
+for key in b"U QUICK ":
+    press(key)
+smart_preview("快捷翻译 · 韩语", "잘 자요!")
+press(118, True)
+for key in b"HAO":
+    press(key)
+press(32)
+displayed.clear()
+press(119, True)
+assert displayed.wait(2) and "回复对象不明确" in rendered[-1]
+press(121, True)
+assert ime.draft.text == "好" and len(commits) == 5
+assert "Mia" in press(9)["showMessage"]["message"]
+assert "ユキ" in press(50)["showMessage"]["message"]
+smart_preview("回复 ユキ", "わかった。")
 ime.handleRequest(dict(method="onDeactivate"))
 """, encoding="utf-8")
     with ExitStack() as stack:
@@ -484,9 +554,10 @@ ime.handleRequest(dict(method="onDeactivate"))
         settings = Settings(profile)
         stack.callback(engine.close)
         requested = []
+        smart = {}
 
         def status():
-            return dict(engine.status(), hotkeys=api.KEYS, target=settings.data["target"], smart={})
+            return dict(engine.status(), hotkeys=api.KEYS, target=settings.data["target"], smart=smart)
 
         def dispatch(row):
             requested.append(row)
@@ -501,6 +572,8 @@ ime.handleRequest(dict(method="onDeactivate"))
         deadline = time.monotonic() + 65
         while child.poll() is None and time.monotonic() < deadline:
             channel.process(dispatch, status)
+            if not smart and (profile / "selected").exists():
+                smart = _load_selected_fixture(project, engine)
             channel.publish(status())
             time.sleep(.02)
         assert child.poll() == 0

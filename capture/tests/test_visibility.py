@@ -2,6 +2,8 @@
 from argparse import Namespace
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import json
+import os
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
@@ -11,7 +13,7 @@ import numpy as np
 
 from chat_capture.adaptive import AdaptiveLiveFrames
 from chat_capture.api import CaptureSession
-from chat_capture.cli import select_region
+from chat_capture.cli import main, select_region
 from chat_capture.live import LiveFrames
 from chat_capture.models import OCRBox
 from chat_capture.region import build_region, validate_region
@@ -123,6 +125,61 @@ class VisibilityTests(unittest.TestCase):
                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             select_region(options)
         save.assert_called_once_with(options.output, PINNED, overwrite=True)
+
+    def test_managed_picker_never_persists_the_region(self):
+        try:
+            from chat_capture import selector
+        except ImportError:
+            self.skipTest("optional PySide6 selector dependencies are not installed")
+        for chosen in (CROP, None):
+            device = source([[GAME]], [pixels(1)])
+            options = Namespace(managed=True, device_idx=0, output_idx=0)
+            output = io.StringIO()
+            with (self.subTest(accepted=bool(chosen)), patch("chat_capture.managed.watch_picker"),
+                  patch("chat_capture.screen.DXcamSource", return_value=device),
+                  patch.object(selector, "choose_region", return_value=dict(chosen) if chosen else None),
+                  patch("chat_capture.region.save_region") as save, redirect_stdout(output),
+                  redirect_stderr(io.StringIO())):
+                self.assertEqual(select_region(options), 0)
+            save.assert_not_called()
+            self.assertEqual(json.loads(output.getvalue()) if chosen else output.getvalue(),
+                             PINNED if chosen else "")
+
+    def test_managed_capture_refuses_unpinned_regions_and_any_developer_output(self):
+        with (patch("chat_capture.screen.DXcamSource") as camera,
+              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO())):
+            for flag in ("--save-frames", "--output", "--trace", "--metrics", "--post-url", "--region"):
+                self.assertEqual(main(["live", "--managed", flag, "unused"]), 1)
+            with patch("chat_capture.managed._owner_pipe",
+                       return_value=io.BytesIO(json.dumps(CROP).encode() + b"\n")):
+                self.assertEqual(main(["live", "--managed"]), 1)
+            camera.assert_not_called()
+
+    @unittest.skipUnless(os.environ.get("CAPTURE_REAL_OCR") == "1", "opt-in RapidOCR on a local sample")
+    def test_managed_live_with_real_ocr_and_in_memory_image(self):
+        from chat_capture.ocr import read_image
+        image = read_image(Path(__file__).resolve().parents[1] / "samples/frame_001.png")
+        height, width = image.shape[:2]
+        info = dict(INFO, height=height, width=width)
+        region = build_region(dict(left=0, top=0, width=width, height=height), info)
+        region["target_window"] = PINNED["target_window"]
+        game = Window(GAME.hwnd, GAME.pid, (0, 0, width, height))
+        device = source([[game], [game]], [image])
+        device.info = info
+        reader, writer = os.pipe()
+        output, log = io.StringIO(), io.StringIO()
+        with os.fdopen(writer, "wb", buffering=0) as send:
+            send.write(json.dumps(region).encode() + b"\n")
+            with (patch("chat_capture.managed._owner_pipe", return_value=os.fdopen(reader, "rb", buffering=0)),
+                  patch("chat_capture.screen.DXcamSource", return_value=device),
+                  redirect_stdout(output), redirect_stderr(log)):
+                self.assertEqual(main(["live", "--managed", "--max-frames", "1", "--session-id", "smart-test"]),
+                                 0, log.getvalue())
+        self.assertIn("MIX_CAPTURE:capturing", log.getvalue())
+        events = [json.loads(row) for row in output.getvalue().splitlines()]
+        self.assertGreater(len(events), 1)
+        self.assertIn("Alice: Meet at the north gate.", [e["payload"]["raw_text"] for e in events])
+        self.assertTrue(all(e["session_id"] == "smart-test" for e in events))
 
     def test_old_region_binds_once_and_never_leaks_handle_in_event_metadata(self):
         replaced = Window(GAME.hwnd, GAME.pid+1, GAME.bounds)

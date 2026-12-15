@@ -51,6 +51,7 @@ class TranslationTextService(RimeTextService):
         self._session = None
         self._language = None
         self._smart = None
+        self._mode_hint = ""
         self._selection = ()
         self._chosen = -1
         self._pending = None
@@ -95,6 +96,7 @@ class TranslationTextService(RimeTextService):
         self._session = None
         self._language = None
         self._smart = None
+        self._mode_hint = ""
         self._command_text = ""
         self.draft.clear()
         self._target = None
@@ -243,7 +245,9 @@ class TranslationTextService(RimeTextService):
                 self.showMessage(mode + "  ·  暂存  " + self.draft.text + "  " + self.spelling, 10)
             else:
                 model = "本地 mock" if self._session and self._session.model == "mock" else "DeepSeek"
-                self.showMessage(mode + "  ·  " + self._keys["preview"] + " 发送暂存给 " + model + "  ·  Esc 取消", 6)
+                self.showMessage(self._mode_hint + mode + "  ·  " + self._keys["preview"]
+                                 + " 发送暂存给 " + model + "  ·  Esc 取消", 6)
+                self._mode_hint = ""
         elif self.draft.text or self.spelling:
             self.showMessage("暂存  " + self.draft.text + "  " + self.spelling, 10)
         elif self._session is not None:
@@ -266,6 +270,10 @@ class TranslationTextService(RimeTextService):
                 self._smart = smart
             else:
                 self._language = state.get("target", "en")
+                info = state.get("smart")
+                if (isinstance(info, dict) and info.get("active")
+                        and info.get("hwnd") == self._target.hwnd and info.get("pid") == self._target.pid):
+                    self._mode_hint = "公屏被遮挡，已暂停 · " if info.get("state") == "blocked" else "当前公屏不可用 · "
             prewarm()
 
     def _restore_smart(self):
@@ -472,6 +480,9 @@ class TranslationTextService(RimeTextService):
             else:
                 self._preview()
         elif action == "confirm" and self._bound():
+            if self._selection:
+                self.showMessage("选人后请按 " + self._keys["preview"] + " 重新预览", 5)
+                return
             try:
                 if self._pending is not None:
                     pending = self._pending
@@ -552,6 +563,8 @@ class TranslationTextService(RimeTextService):
             return super().onKeyDown(event)
         if code in _MODIFIERS:
             return False
+        if code == VK_ESCAPE:
+            self._down.add(code)  # A held Escape may dismiss only one layer.
         if self._select_reply(event):
             return True
         self._invalidate()
@@ -562,6 +575,7 @@ class TranslationTextService(RimeTextService):
             self._cancel_spelling()
         elif code == VK_ESCAPE:
             self._reset()
+            self._down.add(code)
             self.hideMessage()
         elif code == VK_RETURN:
             self.showMessage("翻译模式不使用回车，请按 " + self._keys["preview"] + " 预览")

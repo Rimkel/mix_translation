@@ -122,7 +122,7 @@ class VisibleCapture:
     def _visible(self):
         return visible_target(self.probe(), self.region) == self.target
 
-    def _pause(self):
+    def pause(self):
         if not self._paused:
             self.stats["interruptions"] += 1
             print("capture paused: chat region covered or target window unavailable. "
@@ -138,14 +138,14 @@ class VisibleCapture:
         if self.probe is None:  # Injected pixel sources have no desktop.
             return self.source.grab(self.region)
         if not self._visible():
-            return self._pause()
+            return self.pause()
         if self._paused and not self._settling:
             # Give the compositor one polling interval to repaint after uncover.
             self._settling = True
             return BLOCKED
         image = self.source.grab(self.region, new_frame_only=True)
         if not self._visible():
-            return self._pause()
+            return self.pause()
         self._reused = image is None
         if image is None:
             return None if self._cached is None else self._cached.copy()

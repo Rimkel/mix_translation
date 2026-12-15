@@ -1251,3 +1251,123 @@ def test_wrong_modifiers_never_activate_or_confirm_and_raw_chords_are_preserved(
     assert "commitString" not in dispatch(native, event(121, modifiers=(17, 18)))
     assert not native.draft.pending
     assert "commitString" not in command(native, 10)
+
+@pytest.fixture
+def smart_ime(cold_ime):
+    t = cold_ime
+    t.publish()
+    t.smart = dict(active=True, paused=False, selecting=False, hwnd=1, pid=123,
+                   instance_id=t.data["instance_id"], session_id="smart-fixture")
+    t.settings["smart"] = t.smart
+    t.quick = t.reply
+    t.reply = _proposal
+    return t
+
+
+@pytest.mark.parametrize("change", [
+    {"hwnd": 2}, {"pid": 321}, {"instance_id": "replaced"}, {"active": False},
+    {"selecting": True}, {"paused": True}, {"session_id": "quick-unrelated"},
+])
+def test_smart_scope_cannot_cross_editor_instance_or_renewed_selection(smart_ime, change):
+    t, ime = smart_ime, smart_ime.service
+    t.smart.update(change)
+    t.reply = t.quick
+    assert "快捷翻译 · 英语" in command(ime, 7)["showMessage"]["message"]
+    dispatch(ime, event(32, selection="晚安"))
+    type_command(ime, "/u auto ")
+    assert not ime._smart and not t.requests
+    command(ime, 8)
+    assert t.shown.wait(2) and "快捷翻译 · 英语" in t.messages[-1]
+    assert t.requests[-1]["session_id"] == t.data["session_id"]
+
+
+@pytest.mark.parametrize("change", [
+    {"paused": True}, {"active": False}, {"selecting": True}, {"pid": 500},
+    {"instance_id": "replaced"}, {"session_id": "smart-new"},
+])
+def test_smart_change_revokes_pending_confirmation_and_requires_explicit_mode(smart_ime, change):
+    t, ime = smart_ime, smart_ime.service
+    assert "智能回复 · 自动判断" in command(ime, 7)["showMessage"]["message"]
+    dispatch(ime, event(32, selection="晚安"))
+    command(ime, 8)
+    assert t.shown.wait(2) and "回复 Yuki" in t.messages[-1]
+    assert t.requests[-1]["session_id"] == "smart-fixture"
+    assert t.requests[-1]["payload"]["explicit_target"] is None
+    t.smart.update(change)
+    assert "commitString" not in command(ime, 10)
+    assert "暂停或改变" in command(ime, 8)["showMessage"]["message"]
+    assert len(t.requests) == 1 and ime.draft.text == "晚安"
+    t.shown.clear()
+    type_command(ime, "/u quick ")
+    t.reply = t.quick
+    command(ime, 8)
+    assert t.shown.wait(2) and "快捷翻译" in t.messages[-1]
+    assert command(ime, 10)["commitString"] == "Good night!"
+
+
+def test_smart_auto_and_quick_are_sentence_local(smart_ime):
+    t, ime = smart_ime, smart_ime.service
+    command(ime, 7)
+    dispatch(ime, event(32, selection="晚安"))
+    type_command(ime, "/u quick ")
+    assert not ime._smart and ime._language == "en"
+    type_command(ime, "/u auto ")
+    assert ime._smart == "smart-fixture" and not ime._language
+    type_command(ime, "/u quick ")
+    t.reply = t.quick
+    command(ime, 8)
+    assert t.shown.wait(2)
+    assert command(ime, 10)["commitString"] == "Good night!"
+    assert "智能回复 · 自动判断" in command(ime, 7)["showMessage"]["message"]
+    t.control.save_language.assert_not_called()
+
+
+def test_ambiguous_reply_needs_a_new_explicit_preview(smart_ime):
+    t, ime = smart_ime, smart_ime.service
+
+    def ambiguous(request):
+        row = _proposal(request)
+        payload = row["payload"]
+        payload.update(status="needs_selection", translated_text=None, candidates=[
+            dict(message_id="message-1", author_hint="Mia", language="en"), payload["target"]], target=None)
+        return row
+
+    t.reply = ambiguous
+    command(ime, 7)
+    dispatch(ime, event(32, selection="好"))
+    command(ime, 8)
+    assert t.shown.wait(2)
+    assert "Mia" in t.messages[-1] and "Yuki" in t.messages[-1]
+    assert "commitString" not in command(ime, 10)
+    assert "Mia" in dispatch(ime, event(9))["showMessage"]["message"]
+    assert "Yuki" in dispatch(ime, event(50))["showMessage"]["message"]
+    assert "commitString" not in command(ime, 10) and ime.draft.text == "好"
+    # Confirmation alone cannot discard a choice or authorize its translation.
+    assert ime._selection[ime._chosen].message_id == "message-7"
+    assert ime.draft.text == "好"
+    t.reply = lambda req: _proposal(req, "わかった。")
+    t.shown.clear()
+    command(ime, 8)
+    assert t.shown.wait(2)
+    assert t.requests[-1]["payload"]["explicit_target"] == dict(message_id="message-7", language=None)
+    assert len(t.requests) == 2 and t.requests[-1]["request_id"] != t.requests[-2]["request_id"]
+    assert command(ime, 10)["commitString"] == "わかった。"
+
+
+def test_blocked_feed_explains_why_this_sentence_is_quick(smart_ime):
+    t = smart_ime
+    t.smart.update(state="blocked", paused=True)
+    banner = command(t.service, 7)["showMessage"]["message"]
+    assert "公屏被遮挡，已暂停" in banner and "快捷翻译 · 英语" in banner
+
+
+def test_held_escape_cannot_cancel_both_an_inner_choice_and_the_draft(java_native):
+    ime = java_native.service
+    command(ime, 7)
+    dispatch(ime, event(32, selection="晚安"))
+    type_command(ime, "/u ")
+    dispatch(ime, event(27), release=False)
+    dispatch(ime, event(27))
+    assert not ime._command_text and ime.translation_mode and ime.draft.text == "晚安"
+    dispatch(ime, event(27))
+    assert not ime.translation_mode and not ime.draft.text

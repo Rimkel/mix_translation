@@ -42,8 +42,9 @@ def _placement(areas, blocked, controls, preferred, minimum):
 
 class FeedWindow(QWidget):
     failed = Signal(str)
+    stopped = Signal()
 
-    def __init__(self, session, translations_url, capture_region_file=None):
+    def __init__(self, session, translations_url, capture_region_file=None, *, region=None):
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint |
                          Qt.WindowType.WindowStaysOnTopHint)
         match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/translations", translations_url)
@@ -61,14 +62,14 @@ class FeedWindow(QWidget):
         self.interactive.toggled.connect(self.overlay.interaction_mode)
         self.restore = QPushButton("恢复悬浮窗")
         self.restore.clicked.connect(self.restore_overlay)
-        self.exit_button = QPushButton("关闭退出")
+        self.exit_button = QPushButton("停止智能会话" if region else "关闭退出")
         self.exit_button.clicked.connect(self.close)
         layout = QVBoxLayout(self)
         layout.addWidget(self.status)
-        ime = os.environ.get("MIX_IME_STATUS")
+        ime = os.environ.get("MIX_IME_STATUS") if not region else None
         if ime:
             self.ime_status = QLabel({
-                "ready": "Mix 输入法已连接   ·   Ctrl+F7 暂存",
+                "ready": "Mix 输入法已连接   ·   使用暂存快捷键",
                 "outdated": "Mix 输入法需更新   ·   仅公屏翻译",
             }.get(ime, "Mix 输入法未连接   ·   检查输入法后台"))
             self.ime_status.setStyleSheet("color:" + ("#79efd0" if ime == "ready" else "#ffcb80"))
@@ -81,8 +82,12 @@ class FeedWindow(QWidget):
         layout.addLayout(tools)
         self.setFixedSize(self.sizeHint().expandedTo(QSize(340, 84)))
         self._closed = False
+        self._hidden = False
+        self.capture_notice = ""
         self._message = "正在连接"
         self._capture = CaptureExclusion(capture_region_file, self._notice)
+        if region is not None:
+            self._capture.config = dict(region)
         self._regions = []
         self._areas = []
         self._arrange()
@@ -122,7 +127,9 @@ class FeedWindow(QWidget):
         self.overlay.setGeometry(display)
 
     def _update_status(self):
-        if not self.overlay.isVisible():
+        if self.capture_notice:
+            label = self.capture_notice
+        elif not self.overlay.isVisible():
             label = "译文已隐藏，请点恢复悬浮窗"
         elif self._message:
             label = self._message
@@ -153,7 +160,7 @@ class FeedWindow(QWidget):
         except ValueError as exc:
             self._fail(str(exc))
             return
-        if not self.isVisible():
+        if not self._hidden and not self.isVisible():
             self._show_pair()
             if self._closed:
                 return
@@ -163,7 +170,15 @@ class FeedWindow(QWidget):
             self._message = ""
         self._update_status()
 
+    def hide_pair(self):
+        self._hidden = True
+        self.overlay.hide()
+        self.hide()
+
     def restore_overlay(self):
+        if self._closed:
+            return
+        self._hidden = False
         try:
             self._arrange(force=True)
             self._show_pair()
@@ -194,6 +209,7 @@ class FeedWindow(QWidget):
             self.timer.stop()
             self.feed.close()
             self.overlay.close()
+            self.stopped.emit()
         super().closeEvent(event)
 
 
