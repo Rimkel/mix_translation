@@ -289,9 +289,9 @@ raise SystemExit(server.main())
         spelling = press(A, key)
     press(A, 32)
     preview = press(A, 119, ctrl=True)
-    press(B, 121, ctrl=True, alt=True)
+    other = press(B, 121, ctrl=True, alt=True)
     confirmation = press(A, 121, ctrl=True)
-    press(A, 121, ctrl=True, alt=True)
+    extra_alt = press(A, 121, ctrl=True, alt=True)
     command = [str(runner) if a == "server.py" else a for a in args]
     result = subprocess.run(command, cwd=package, input="".join(packets),
                             capture_output=True, encoding="utf-8", timeout=15, check=True)
@@ -299,7 +299,7 @@ raise SystemExit(server.main())
     assert len(packets) == len(replies) and all(r["success"] for r in replies)
     for i, packet in enumerate(packets):
         if json.loads(packet.split("|", 1)[1])["method"] == "filterKeyDown":
-            assert replies[i]["return"] is True
+            assert replies[i]["return"] is (i not in (other - 1, extra_alt - 1))
     assert replies[ordinary]["candidateList"][0] == "你好"
     assert replies[spelling]["candidateList"][0].startswith("饭")
     assert "fan" in replies[spelling]["candidateList"][0]
@@ -342,6 +342,7 @@ ime.current_target = focus.current_target = lambda: InputTarget(12, 34, 56, True
 ime.handleRequest(dict(method="onActivate", isKeyboardOpen=True))
 commits = []
 def press(code, ctrl=False):
+    down = {}  # Unbound shortcuts pass directly to the host.
     keys = [0] * 256
     keys[17] = 128 if ctrl else 0
     char = code + 32 if 65 <= code <= 90 else 47 if code == 0xBF else code if code <= 57 else 0

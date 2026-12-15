@@ -111,6 +111,7 @@ def service(monkeypatch):
                                         translateModifiers=lambda event, up: int(up)))
     monkeypatch.setitem(sys.modules, "keycodes", SimpleNamespace(**KEYS))
     monkeypatch.setitem(sys.modules, package + ".ime_draft", ime_draft)
+    monkeypatch.setitem(sys.modules, package + ".mix_control", SimpleNamespace(snapshot=dict))
     spec = importlib.util.spec_from_file_location(package + "." + manifest["moduleName"],
                                                 PLUGIN / (manifest["moduleName"] + ".py"))
     plugin = importlib.util.module_from_spec(spec)
@@ -141,7 +142,8 @@ def dispatch(service, key, release=True):
 
 
 def command(service, number, **kwargs):
-    return dispatch(service, event(KEYS[f"VK_F{number}"], modifiers=CHORD), **kwargs)
+    modifiers = (17,) if service.native else CHORD
+    return dispatch(service, event(KEYS[f"VK_F{number}"], modifiers=modifiers), **kwargs)
 
 
 def preview(service):
@@ -567,9 +569,12 @@ def test_native_escape_first_exits_rime_selection_while_toggle_discards_sentence
 def test_native_shortcuts_preserve_ordinary_pinyin_during_composition(native, code, mods):
     dispatch(native, event(78, preedit="ni"))
     key = event(code, modifiers=mods)
-    assert native.filterKeyDown(key) and native.onKeyDown(key)
-    assert native.filterKeyDown(key) and native.onKeyDown(key)
-    assert native.filterKeyUp(key) and native.onKeyUp(key)
+    if code == 118 and mods == (17,):
+        assert native.filterKeyDown(key) and native.onKeyDown(key)
+        assert native.filterKeyDown(key) and native.onKeyDown(key)
+        assert native.filterKeyUp(key) and native.onKeyUp(key)
+    else:
+        assert not native.filterKeyDown(key)
     assert native.spelling == "ni" and not native.translation_mode
     assert not native.draft.pending and "commitString" not in native.currentReply
     assert dispatch(native, event(32, selection="你"))["commitString"] == "你"
@@ -621,6 +626,14 @@ def java_native(native, monkeypatch):
     java = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, java)
     spec.loader.exec_module(java)
+    workers, thread = [], java.Thread
+
+    def track(*args, **kwargs):
+        worker = thread(*args, **kwargs)
+        workers.append(worker)
+        return worker
+
+    monkeypatch.setattr(java, "Thread", track)
     tmp_path = PLUGIN.parents[1] / ".test-tmp" / str(uuid4())
     tmp_path.mkdir(parents=True)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -633,6 +646,9 @@ def java_native(native, monkeypatch):
         yield SimpleNamespace(service=native, java=java, data=data, path=path,
                               control=control, settings=settings, commands=commands)
     finally:
+        native._invalidate()
+        for worker in workers:
+            worker.join(3)
         path.unlink(missing_ok=True)
         tmp_path.rmdir()
 
@@ -732,7 +748,6 @@ def test_no_manual_bypass_when_native_window_unavailable(preview_worker):
     t.release.set()
     assert pending.future.result(timeout=2) == "召し上がれ！"
     assert not t.service.draft.pending
-    assert "commitString" not in command(t.service, 10)
     assert "commitString" not in command(t.service, 8)
     assert not t.service.draft.pending
     assert "commitString" not in command(t.service, 10)
@@ -1193,3 +1208,46 @@ def test_old_english_response_cannot_replace_japanese_or_korean(cold_ime, monkey
     t.commands._actions.join()
     assert t.settings["target"] == "ko"
     assert "快捷翻译 · 韩语" in command(ime, 7)["showMessage"]["message"]
+
+def test_custom_shortcuts_and_visible_labels_use_the_same_sentence_mapping(cold_ime):
+    t, ime = cold_ime, cold_ime.service
+    t.settings["hotkeys"] = dict(toggle="Ctrl+Alt+P", preview="Ctrl+Alt+F9", confirm="Ctrl+Shift+F11")
+    assert not ime.filterKeyDown(event(118, modifiers=(17,)))
+    assert not ime.filterKeyDown(event(80, modifiers=(17,)))
+    assert not ime.filterKeyDown(event(80, modifiers=(17, 18, 16)))
+    assert not ime.filterKeyDown(event(120, modifiers=(17, 18)))
+    trigger = event(80, modifiers=(17, 18))
+    assert ime.filterKeyDown(trigger)
+    # A different client saves new preferences after the filter and before
+    # the edit session. This physical key must keep its original meaning.
+    t.settings["hotkeys"] = dict(toggle="Ctrl+F7", preview="Ctrl+F8", confirm="Ctrl+F10")
+    assert ime.onKeyDown(trigger) and ime.translation_mode
+    assert "Ctrl+Alt+F9" in ime.currentReply["showMessage"]["message"]
+    assert ime.filterKeyDown(trigger) and ime.onKeyDown(trigger) and ime.translation_mode
+    assert ime.filterKeyUp(trigger) and ime.onKeyUp(trigger)
+    dispatch(ime, event(32, selection="晚安"))
+    assert "Ctrl+Alt+F9" in dispatch(ime, event(13))["showMessage"]["message"]
+    command(ime, 8)
+    assert not t.requests and not ime._pending
+    dispatch(ime, event(120, modifiers=(17, 18)))
+    t.publish()
+    assert t.shown.wait(2)
+    assert "Ctrl+Shift+F11" in t.messages[-1] and "Ctrl+F10" not in t.messages[-1]
+    confirm = event(122, modifiers=(17, 16))
+    assert dispatch(ime, confirm, release=False)["commitString"] == "Good night!"
+    assert "commitString" not in dispatch(ime, confirm)
+    assert not ime.filterKeyDown(trigger)
+    assert "Ctrl+F8" in command(ime, 7)["showMessage"]["message"]
+
+
+def test_wrong_modifiers_never_activate_or_confirm_and_raw_chords_are_preserved(native):
+    assert not native.filterKeyDown(event(118, modifiers=(17, 18)))
+    assert not native.translation_mode
+    command(native, 7)
+    text = "Ctrl+Alt+O"
+    assert text in dispatch(native, event(32, selection=text))["showMessage"]["message"]
+    command(native, 8)
+    assert native.draft.pending
+    assert "commitString" not in dispatch(native, event(121, modifiers=(17, 18)))
+    assert not native.draft.pending
+    assert "commitString" not in command(native, 10)

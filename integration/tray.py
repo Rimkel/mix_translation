@@ -2,7 +2,6 @@
 from time import monotonic
 
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QStyle, QSystemTrayIcon
 
 from integration.hotkeys import Shortcuts
@@ -40,6 +39,7 @@ class Desktop:
             if self.warning:
                 self.tray.showMessage("Mix 翻译输入法", self.warning)
         self.next_refresh = 0
+        self.previous = None
         self.timer = QTimer(app)
         self.timer.timeout.connect(self.tick)
         self.timer.start(40)
@@ -106,6 +106,9 @@ class Desktop:
         target = LANGUAGES[state["target"]]
         label = smart.get("message") or "公屏未开启"
         status = f'快译 · {target}　{state["message"]}\n{label}'
+        if smart.get("state") != self.previous and smart.get("state") in ("failed", "invalid"):
+            self.tray.showMessage("智能会话", label)
+        self.previous = smart.get("state")
         self.title.setText(label)
         self.tray.setToolTip("Mix 翻译输入法\n" + status)
         self.session_action.setText("停止智能会话" if active else "开启智能会话")

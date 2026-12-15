@@ -205,7 +205,10 @@ def prepare():
         sleep(.08)
         state = snapshot()
         if state["state"] == "stopped":
-            state = _send("status")
+            try:
+                state = request(_profile(), "status")
+            except (OSError, EOFError):
+                raise RuntimeError("管理器已退出，请重新预览") from None
     if state["state"] != "ready":
         raise RuntimeError(state.get("message") or "服务尚未就绪，请稍后重新预览")
     return state

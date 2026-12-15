@@ -34,6 +34,30 @@ class Session(NamedTuple):
     model: str
 
 
+class Candidate(NamedTuple):
+    message_id: str
+    language: str
+    author_hint: str
+
+    def label(self):
+        return target_label(self._asdict())
+
+
+def smart_id(state, editor):
+    """A visible feed alone grants no authority to use its context."""
+    smart = state.get("smart")
+    if (not isinstance(smart, dict) or state.get("state") != "ready"
+            or smart.get("active") is not True or smart.get("paused") is not False
+            or smart.get("selecting") is not False or not state.get("instance_id")
+            or smart.get("instance_id") != state["instance_id"]
+            or smart.get("hwnd") != editor.hwnd or smart.get("pid") != editor.pid):
+        return None
+    session_id = smart.get("session_id")
+    if isinstance(session_id, str) and re.fullmatch(r"smart-[A-Za-z0-9-]{1,128}", session_id):
+        return session_id
+    return None
+
+
 def _object(pairs):
     value = dict(pairs)
     if len(value) != len(pairs):
@@ -212,6 +236,10 @@ def _translation(request, reply):
         if explicit["message_id"] is None and (
                 target["author_hint"] is not None or evidence or actual["context_version"] != 0):
             raise ValueError("non-empty quick context")
+    if request["session_id"].startswith("smart-") and (
+            not target["message_id"] or target["message_id"] not in evidence
+            or not actual["context_version"]):
+        raise ValueError("unverified smart target")
     text = actual["translated_text"]
     if not text.strip() or any(category(ch) in ("Cc", "Cs", "Zl", "Zp") for ch in text):
         raise ValueError("invalid translation")
@@ -222,7 +250,7 @@ def target_label(target, *, quick=False):
     languages = {"en": "英语", "ja": "日语", "ko": "韩语", "zh": "中文", "ru": "俄语",
                  "de": "德语", "fr": "法语", "es": "西班牙语", "pt": "葡萄牙语"}
     tag = target["language"]
-    language = languages.get(tag.split("-")[0].lower(), tag)
+    language = languages.get(tag.split("-")[0].lower(), "其他语言（" + tag + "）")
     if quick:
         return f"快捷翻译 · {language}"
     author = (target["author_hint"] or "").strip()
@@ -235,11 +263,17 @@ def target_label(target, *, quick=False):
 
 class Preview:
     """Only the worker contacts the manager and Java. No TSF or draft reference."""
-    def __init__(self, session, draft, editor=None, *, language=None):
+    def __init__(self, session, draft, editor=None, *, language=None, smart=None, choice=None,
+                 retry_key="Ctrl+F8", confirm_key="Ctrl+F10"):
         self.version, self.digest = draft.version, draft.original_text_sha256
         self.session = session
         self.editor = editor
         self.language = language
+        self.smart = smart
+        self.choice = choice
+        self.candidates = ()
+        self.choices_until = 0.0
+        self.retry_key, self.confirm_key = retry_key, confirm_key
         self.label = ""
         self.error = "翻译失败，请检查连接"
         self.shown_until = 0.0
@@ -247,7 +281,7 @@ class Preview:
         self.deadline = monotonic() + _deadline_seconds + (30 if session is None else 0)
         self.stopped = Event()
         self.future = Future()
-        if (len(draft.text.encode("utf-8")) > _limit or
+        if (len(draft.text.encode("utf-8")) > _limit or (smart and language) or (choice and language) or
                 (language is not None and language not in ("en", "ja", "ko"))):
             raise ValueError("invalid draft")
         if not _workers.acquire(blocking=False):
@@ -274,6 +308,8 @@ class Preview:
             from .mix_control import snapshot
             state = snapshot()
             if state.get("instance_id") != session.instance_id or state.get("state") != "ready":
+                return False
+            if self.smart and smart_id(state, self.editor) != self.smart:
                 return False
         return True
 
@@ -308,9 +344,12 @@ class Preview:
             target = {"message_id": None, "language": self.language}
             session_id = "quick-" + session.instance_id
         else:
-            if managed(session):
-                raise ValueError("missing quick language")
-            target, session_id = None, session.session_id
+            if managed(session) != bool(self.smart):
+                raise ValueError("invalid smart session")
+            session_id = self.smart or session.session_id
+            # The Java snapshot determines the language anew. Never override
+            # it with an obsolete language from a previous OCR revision.
+            target = {"message_id": self.choice.message_id, "language": None} if self.choice else None
         request = new_event("draft.requested", session_id, str(uuid4()), {
             "draft_id": str(uuid4()), "draft_version": self.version,
             "original_text": text, "original_text_sha256": self.digest,
@@ -327,8 +366,18 @@ class Preview:
         self._check()  # Last cancellation/focus gate before disclosing any text.
         proposal = _http(session.port, "/events", 30, raw)
         result = _translation(request, proposal)
+        payload = proposal["payload"]
         if result is not None:
-            self.label = target_label(proposal["payload"]["target"], quick=bool(self.language))
+            target = payload["target"]
+            if self.choice and self.choice._asdict() != target:
+                raise ValueError("candidate changed")
+            self.label = target_label(target, quick=bool(self.language))
+        else:
+            self.candidates = tuple(
+                Candidate(c["message_id"], c["language"], c["author_hint"])
+                for c in payload["candidates"]
+                if c["message_id"] and c["message_id"].strip()
+                and c["language"].split("-")[0].lower() != "und")
         return result
 
     def _run(self, text):
@@ -354,23 +403,36 @@ class Preview:
                 self.cancel()
                 return
             if failed:
-                message = self.error + "，按 Ctrl+F8 重试"
+                message = self.error + "，按 " + self.retry_key + " 重试"
+            elif self.candidates:
+                options = "   ".join(f"{i}. {c.label()}" for i, c in enumerate(self.candidates[:9], 1))
+                message = ("回复对象不明确 · Tab 切换或按数字选人\n" + options
+                           + "\n选好后按 " + self.retry_key + " 重新预览，或用 /u quick 快译")
             elif self.future.result() is None:
                 message = "回复对象不明确，请补充上下文，或输入 /u 后按空格选择快译语言"
             else:
-                message = self.label + "\n" + self.future.result() + "\nCtrl+F10 确认上屏    ·    Esc 取消    ·    30 秒内有效"
+                message = (self.label + "\n" + self.future.result() + "\n" + self.confirm_key
+                           + " 确认上屏    ·    Esc 取消    ·    30 秒内有效")
 
             def shown():
-                if self.label and active() and monotonic() < self.deadline:
-                    self.shown_until = monotonic() + PREVIEW_SECONDS
+                if active() and monotonic() < self.deadline:
+                    if self.label:
+                        self.shown_until = monotonic() + PREVIEW_SECONDS
+                    elif self.candidates:
+                        self.choices_until = monotonic() + PREVIEW_SECONDS
 
             show_preview(message, self.editor, self.stopped, active, shown,
-                         PREVIEW_SECONDS if self.label else 6.0)
+                         PREVIEW_SECONDS if self.label or self.candidates else 6.0)
             self.cancel()
         except Exception:
             # An unseen proposal cannot become eligible by pressing F8 again.
             self.shown_until = 0.0
+            self.choices_until = 0.0
             self.display_failed = True
+
+    def choices_visible(self):
+        return (not self.stopped.is_set() and monotonic() < self.choices_until
+                and self.valid_session())
 
     def visible(self):
         return (not self.stopped.is_set() and monotonic() < self.shown_until

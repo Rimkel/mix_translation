@@ -7,20 +7,30 @@ from unicodedata import category
 
 from input_methods.rime.rime_ime import RimeTextService, rime
 from input_methods.rime.rime_keyevent import translateKeyCode, translateModifiers
-from keycodes import (VK_BACK, VK_CONTROL, VK_ESCAPE, VK_F7, VK_F8, VK_F10,
+from keycodes import (VK_BACK, VK_CONTROL, VK_ESCAPE,
                       VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT)
 
 from .ime_draft import DraftBuffer
 
 
-_HOTKEYS = (VK_F7, VK_F8, VK_F10)
+_NATIVE = dict(toggle="Ctrl+F7", preview="Ctrl+F8", confirm="Ctrl+F10")
+_PORTABLE = dict(toggle="Ctrl+Alt+F7", preview="Ctrl+Alt+F8", confirm="Ctrl+Alt+F10")
 _MODIFIERS = (VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, *range(0xA0, 0xA6))
 
 
-def _shortcut(event, native=False):
-    return (event.keyCode in _HOTKEYS and event.isKeyDown(VK_CONTROL)
-            and (native or event.isKeyDown(VK_MENU))
-            and not any(event.isKeyDown(code) for code in (VK_SHIFT, VK_LWIN, VK_RWIN)))
+def _chord(event):
+    """Match the exact physical gesture, not a subset of its modifiers."""
+    if not event.isKeyDown(VK_CONTROL) or event.isKeyDown(VK_LWIN) or event.isKeyDown(VK_RWIN):
+        return None
+    vk = event.keyCode
+    if 65 <= vk <= 90:
+        name = chr(vk)
+    elif 112 <= vk <= 122:
+        name = f"F{vk - 111}"
+    else:
+        return None
+    return "Ctrl+" + ("Alt+" if event.isKeyDown(VK_MENU) else "") + (
+        "Shift+" if event.isKeyDown(VK_SHIFT) else "") + name
 
 
 class TranslationTextService(RimeTextService):
@@ -40,11 +50,32 @@ class TranslationTextService(RimeTextService):
         self._rime_keys = set()
         self._session = None
         self._language = None
+        self._smart = None
+        self._selection = ()
+        self._chosen = -1
         self._pending = None
         self._command_text = ""
         self._notice = None
+        self._keys = _NATIVE if self.native else _PORTABLE
+
+    def _action(self, event, *, refresh=False):
+        chord = _chord(event)
+        if not chord:
+            return None
+        if refresh and not self.translation_mode and not self._down:
+            # Pin the mapping from the filter through dispatch, repeats,
+            # preview and confirmation. Never reinterpret an in-flight chord.
+            if self.native and not self._offline_fixture:
+                from .mix_control import snapshot
+                configured = snapshot().get("hotkeys", _NATIVE)
+                self._keys = {name: configured[name] for name in _NATIVE}
+            else:
+                self._keys = _NATIVE if self.native else _PORTABLE
+        return next((name for name, key in self._keys.items() if key == chord), None)
 
     def _invalidate(self):
+        self._selection = ()
+        self._chosen = -1
         if self._notice is not None:
             self._notice.set()
             self._notice = None
@@ -63,6 +94,7 @@ class TranslationTextService(RimeTextService):
         self._invalidate()
         self._session = None
         self._language = None
+        self._smart = None
         self._command_text = ""
         self.draft.clear()
         self._target = None
@@ -185,10 +217,8 @@ class TranslationTextService(RimeTextService):
                     (self.session_id and rime.get_input(self.session_id)))
 
     def showMessage(self, message, duration=3):
-        if self.native:
-            message = message.replace("Ctrl+Alt+", "Ctrl+")
-            if self.translation_mode:
-                self.currentReply["showCandidates"] = False
+        if self.native and self.translation_mode:
+            self.currentReply["showCandidates"] = False
         super().showMessage(message, duration)
 
     def _preview(self):
@@ -205,39 +235,60 @@ class TranslationTextService(RimeTextService):
                 words[0] += "    〔" + self.draft.text[-20:] + " · " + self.spelling + "〕"
                 self.currentReply["candidateList"] = words
         elif self.draft.preview:
-            # showMessage() rewrites shortcut labels. Never transform a literal
-            # keyboard chord inside the proposed translation itself.
-            if self.native:
-                self.currentReply["showCandidates"] = False
-                super().showMessage(self.draft.preview + "   30 秒内 Ctrl+F10 确认", 30)
-            else:
-                self.showMessage(self.draft.preview + "   30 秒内 Ctrl+Alt+F10 确认", 30)
-        elif self._language:
+            self.showMessage(self.draft.preview + "   30 秒内 " + self._keys["confirm"] + " 确认", 30)
+        elif self._language or self._smart:
             from .java_preview import target_label
-            mode = target_label({"language": self._language}, quick=True)
+            mode = "智能回复 · 自动判断" if self._smart else target_label({"language": self._language}, quick=True)
             if self.draft.text or self.spelling:
                 self.showMessage(mode + "  ·  暂存  " + self.draft.text + "  " + self.spelling, 10)
             else:
                 model = "本地 mock" if self._session and self._session.model == "mock" else "DeepSeek"
-                self.showMessage(mode + "  ·  Ctrl+F8 发送暂存给 " + model + "  ·  Esc 取消", 6)
+                self.showMessage(mode + "  ·  " + self._keys["preview"] + " 发送暂存给 " + model + "  ·  Esc 取消", 6)
         elif self.draft.text or self.spelling:
             self.showMessage("暂存  " + self.draft.text + "  " + self.spelling, 10)
         elif self._session is not None:
             model = "DeepSeek" if self._session.model == "deepseek" else "本地 mock"
-            self.showMessage("翻译模式  ·  Ctrl+F8 发送暂存给 " + model + "  ·  Esc 取消", 5)
+            self.showMessage("翻译模式  ·  " + self._keys["preview"] + " 发送暂存给 " + model + "  ·  Esc 取消", 5)
         else:
-            self.showMessage("翻译模式  ·  选词后按 Ctrl+Alt+F8  ·  Esc 取消", 5)
+            self.showMessage("翻译模式  ·  选词后按 " + self._keys["preview"] + "  ·  Esc 取消", 5)
 
     def _begin_sentence(self):
         # The portable E2 worker has no native client or network path.
         if not self.native or self._offline_fixture:
             return
-        from .java_preview import current_binding, managed, prewarm
+        from .java_preview import current_binding, managed, prewarm, smart_id
         self._session = current_binding()
         if managed(self._session):
             from .mix_control import snapshot
-            self._language = snapshot().get("target", "en")
+            state = snapshot()
+            smart = smart_id(state, self._target)
+            if smart and self._session and self._session.instance_id == state["instance_id"]:
+                self._smart = smart
+            else:
+                self._language = state.get("target", "en")
             prewarm()
+
+    def _restore_smart(self):
+        from .java_preview import current_binding, managed, smart_id
+        from .mix_control import snapshot
+        state = snapshot()
+        latest = current_binding()
+        if not managed(self._session) and latest == self._session:
+            self._language = None
+            self.showMessage("智能回复 · 自动判断")
+            return
+        smart = smart_id(state, self._target)
+        if not smart or not latest or not managed(latest) or latest.instance_id != state["instance_id"]:
+            info = state.get("smart", {})
+            if info.get("active") and info.get("paused"):
+                self.showMessage(info.get("message") or "公屏已暂停，请检查选区", 6)
+            elif info.get("active"):
+                self.showMessage("当前输入框不属于所选窗口，请切回聊天窗口", 6)
+            else:
+                self.showMessage("当前没有可用的智能会话，请在 Mix 托盘启动并手动框选", 6)
+            return
+        self._session, self._smart, self._language = latest, smart, None
+        self._preview()
 
     def _local_command(self, event):
         if not self.native or self._offline_fixture or self._composing():
@@ -275,6 +326,7 @@ class TranslationTextService(RimeTextService):
                 except (RuntimeError, OSError):
                     self.showMessage("无法打开设置，请从开始菜单打开 Mix")
         elif action == "language":
+            self._smart = None
             self._language = value
             try:
                 self._notice = send(value, self._target)
@@ -282,15 +334,11 @@ class TranslationTextService(RimeTextService):
             except (RuntimeError, OSError):
                 self.showMessage("本句使用" + LANGUAGES[value] + "，默认语言未保存", 6)
         elif action == "quick":
+            self._smart = None
             self._language = self._language or snapshot().get("target", "en")
             self._preview()
         elif action == "auto":
-            from .java_preview import managed
-            if managed(self._session):
-                self.showMessage("当前没有可用的智能会话，请在 Mix 托盘启动并手动框选", 6)
-            else:
-                self._language = None
-                self.showMessage("智能回复 · 自动判断")
+            self._restore_smart()
         else:
             self.showMessage("命令无效，请输入 /u 和空格选择语言  ·  " + CHOICES, 6)
         return True
@@ -307,12 +355,49 @@ class TranslationTextService(RimeTextService):
         self.currentReply.update(showCandidates=False, candidateList=[])
         self._preview()
 
+    def _select_reply(self, event):
+        code = event.keyCode
+        if ((code not in (9, VK_ESCAPE) and not 49 <= code <= 57)
+                or self._command_text or self._composing()
+                or any(event.isKeyDown(k) for k in (VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN))):
+            return False
+        pending = self._pending
+        if not self._selection:
+            if not pending or not pending.choices_visible():
+                return False
+            self._selection = pending.candidates
+        if code == VK_ESCAPE:
+            self._invalidate()
+            self._preview()
+            return True
+        if code == 9:
+            choice = (self._chosen + 1) % len(self._selection)
+        else:
+            choice = code - 49
+        if choice >= len(self._selection):
+            self.showMessage("没有这个候选，请按 Tab 切换")
+            return True
+        if pending:
+            pending.cancel()
+            self._pending = None
+        self._chosen = choice
+        self._down.add(code)
+        self.showMessage(f"{choice + 1}/{len(self._selection)} · " + self._selection[choice].label()
+                         + "  ·  Tab 切换，" + self._keys["preview"] + " 重新预览", 10)
+        return True
+
     def _java_preview(self):
-        from .java_preview import Preview, current_binding, managed
+        from .java_preview import Preview, current_binding, managed, smart_id
         if not self.draft.text.strip():
             self.showMessage("请先选词，输入一行中文")
             return
         try:
+            if self._smart:
+                from .mix_control import snapshot
+                if smart_id(snapshot(), self._target) != self._smart or current_binding() != self._session:
+                    self._invalidate()
+                    self.showMessage("智能会话已暂停或改变，请用 /u auto 重新关联，或用 /u quick 快译", 7)
+                    return
             if self._pending is not None and self._pending.stopped.is_set():
                 self._invalidate()
             if self._pending is None:
@@ -324,7 +409,11 @@ class TranslationTextService(RimeTextService):
                         self._session = None
                         self.showMessage("旧脚本占用翻译服务，请退出脚本后重试", 6)
                         return
-                self._pending = Preview(self._session, self.draft, self._target, language=self._language)
+                choice = self._selection[self._chosen] if self._chosen >= 0 else None
+                self._invalidate()
+                self._pending = Preview(self._session, self.draft, self._target, language=self._language,
+                                        smart=self._smart, choice=choice,
+                                        retry_key=self._keys["preview"], confirm_key=self._keys["confirm"])
                 self.showMessage(("正在翻译" if self._session else "正在启动翻译服务")
                                  + "，完成后自动预览  ·  Esc 取消", 4)
                 return
@@ -334,20 +423,22 @@ class TranslationTextService(RimeTextService):
             pending = self._pending
             if pending.future.exception():
                 self._invalidate()
-                self.showMessage(pending.error + "，请按 Ctrl+F8 重试", 6)
+                self.showMessage(pending.error + "，请按 " + self._keys["preview"] + " 重试", 6)
+            elif pending.choices_visible():
+                self.showMessage("回复对象不明确，请按 Tab 或数字选人后再预览", 6)
             elif pending.result() is None:
                 self.showMessage("回复对象不明确，请补充上下文，或输入 /u 后按空格选择快译语言", 6)
             elif pending.display_failed or not pending.valid_session():
                 self._invalidate()
-                self.showMessage("未显示有效译文，请按 Ctrl+F8 重新预览", 6)
+                self.showMessage("未显示有效译文，请按 " + self._keys["preview"] + " 重新预览", 6)
         except (ValueError, RuntimeError, OSError):
             self._invalidate()
             self.showMessage("翻译失败或服务忙，未上屏。请检查翻译核心后重试", 6)
 
-    def _command(self, code):
+    def _command(self, action, code):
         if not self._can_translate():
             return
-        if code == VK_F7 and self.translation_mode:
+        if action == "toggle" and self.translation_mode:
             self._reset()
             self._down.add(code)
             self.currentReply.pop("hideMessage", None)
@@ -360,7 +451,7 @@ class TranslationTextService(RimeTextService):
                 self._preview()
             else:
                 self.showMessage("请先完成拼音选词")
-        elif code == VK_F7:
+        elif action == "toggle":
             self._begin_sentence()
             self.translation_mode = True
             if self.native:
@@ -370,30 +461,31 @@ class TranslationTextService(RimeTextService):
             self.draft.clear()
             self._preview()
         elif not self.translation_mode:
-            self.showMessage("先按 Ctrl+Alt+F7 开启翻译模式")
-        elif self.native and not self._offline_fixture and code == VK_F8:
+            self.showMessage("先按 " + self._keys["toggle"] + " 开启翻译模式")
+        elif self.native and not self._offline_fixture and action == "preview":
             self._java_preview()
-        elif code == VK_F8:
+        elif action == "preview":
             try:
                 self.draft.translate()
             except ValueError:
                 self.showMessage("请先选词，输入一行中文")
             else:
                 self._preview()
-        elif code == VK_F10 and self._bound():
+        elif action == "confirm" and self._bound():
             try:
                 if self._pending is not None:
                     pending = self._pending
                     if not pending.visible():
                         if pending.stopped.is_set() or pending.display_failed or pending.shown_until:
                             self._invalidate()
-                            self.showMessage("未显示有效译文，请按 Ctrl+F8 重新预览")
+                            self.showMessage("未显示有效译文，请按 " + self._keys["preview"] + " 重新预览")
                         elif not pending.future.done():
                             self.showMessage("正在翻译，请等待预览", 2)
                         return
                     # Never call TSF or mutate the draft from the worker.
                     text = pending.result()
-                    if not text or not pending.visible() or pending.language != self._language:
+                    if (not text or not pending.visible() or pending.language != self._language
+                            or pending.smart != self._smart):
                         return
                     self.draft.accept_preview(text, version=pending.version, digest=pending.digest)
                     pending.cancel()
@@ -401,7 +493,7 @@ class TranslationTextService(RimeTextService):
                 translation = self.draft.confirm()
             except ValueError:
                 self._invalidate()
-                self.showMessage("请先按 Ctrl+Alt+F8 生成新译文")
+                self.showMessage("请先按 " + self._keys["preview"] + " 生成新译文")
             else:
                 if self._bound():
                     if self.native:
@@ -409,6 +501,7 @@ class TranslationTextService(RimeTextService):
                         self.translation_mode = False
                         self._session = None
                         self._language = None
+                        self._smart = None
                         self.candidateList = []
                         self.currentReply.update(showCandidates=False, candidateList=[])
                     self.hideMessage()
@@ -417,19 +510,22 @@ class TranslationTextService(RimeTextService):
     def filterKeyDown(self, event):
         private = self.translation_mode
         if not self._bound(new_key=event):
-            if private and (event.keyCode == VK_RETURN or _shortcut(event, self.native)):
+            if private and (event.keyCode == VK_RETURN or self._action(event)):
                 self._down.add(event.keyCode)
                 return True
             return False
-        if _shortcut(event, self.native):
-            return self._can_translate()
         if event.keyCode in self._down:
             return True
+        action = self._action(event, refresh=True)
+        if action:
+            return self._can_translate() and (action == "toggle" or self.translation_mode or not self.native)
         if self.translation_mode:
             if (event.keyCode == 9 and event.isKeyDown(VK_MENU)) or event.isKeyDown(VK_LWIN) or event.isKeyDown(VK_RWIN):
                 self._reset()
                 return False
             return event.keyCode not in _MODIFIERS
+        if self.native and _chord(event):
+            return False
         if event.keyCode == VK_RETURN and self._composing():
             # Never pass a physical Return through to a chat form while
             # composing. Leave candidate selection to Space or number keys.
@@ -443,16 +539,21 @@ class TranslationTextService(RimeTextService):
         code = event.keyCode
         if code in self._down:
             return True
-        if _shortcut(event, self.native):
-            if not self._can_translate():
+        action = self._action(event)
+        if action:
+            if not self._can_translate() or (self.native and not self.translation_mode and action != "toggle"):
                 return False
             self._down.add(code)
-            self._command(code)
+            self._command(action, code)
             return True
         if not self.translation_mode:
+            if self.native and _chord(event):
+                return False
             return super().onKeyDown(event)
         if code in _MODIFIERS:
             return False
+        if self._select_reply(event):
+            return True
         self._invalidate()
         if code == VK_ESCAPE and self._command_text:
             self._command_text = ""
@@ -463,7 +564,7 @@ class TranslationTextService(RimeTextService):
             self._reset()
             self.hideMessage()
         elif code == VK_RETURN:
-            self.showMessage("翻译模式不使用回车，请按 Ctrl+Alt+F8 预览")
+            self.showMessage("翻译模式不使用回车，请按 " + self._keys["preview"] + " 预览")
         elif any(event.isKeyDown(k) for k in (VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN)):
             self.showMessage("快捷键已拦截，Esc 可退出翻译模式")
         elif self._local_command(event):

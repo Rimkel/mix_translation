@@ -68,6 +68,8 @@ class Engine:
 
     def prepare(self):
         with self.lock:
+            if self.cancel.is_set():
+                return
             # A request may take 35 s followed by a visible preview for 30 s.
             self.deadline = monotonic() + max(70, self.idle)
             if self.state in ("idle", "failed") and monotonic() >= self.retry:
@@ -106,6 +108,8 @@ class Engine:
                 with native_session(java, "quick-" + instance, "zh-CN", self.model, enabled=True):
                     error = "翻译服务已退出，请重新预览"
                     with self.lock:
+                        if self.cancel.is_set():
+                            return
                         self.started_ms = round((monotonic() - started) * 1000)
                         self.info = dict(url=java.url, instance_id=instance)
                         self.deadline = monotonic() + self.idle
@@ -133,7 +137,10 @@ class Engine:
                     self.state, self.message = "idle", "待机"
 
     def close(self):
-        self.cancel.set()
+        with self.lock:
+            self.cancel.set()
+            self.info = None
+            self.state, self.message = "stopped", "管理器已退出"
         if self.worker:
             self.worker.join(10)
 

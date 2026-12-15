@@ -104,3 +104,83 @@ def test_corrupt_preferences_safe(tmp_path, raw):
     store = Settings(tmp_path)
     assert store.warning and store.data["target"] == "en"
     assert not store.data["login"] and store.data["hotkeys"] == api.KEYS
+
+
+@pytest.mark.parametrize("bad", ["Ctrl+A", "Ctrl+V", "Alt+F4", "Ctrl+F4", "Ctrl+Alt+F4", "Ctrl+F12",
+                                 "Win+V", "Ctrl+Enter", "Ctrl+Alt+O", "Shift+F7", ""])
+def test_unsafe_or_duplicate_keys(bad):
+    with pytest.raises(ValueError):
+        validated(dict(defaults(), hotkeys=dict(api.KEYS, toggle=bad)))
+
+
+class Registry:
+    def __init__(self):
+        self.keys = {}
+        self.denied = None
+
+    def RegisterHotKey(self, hwnd, ident, flags, vk):
+        assert flags & 0x4000
+        if vk == self.denied:
+            return False
+        assert ident not in self.keys
+        self.keys[ident] = (flags, vk)
+        return True
+
+    def UnregisterHotKey(self, hwnd, ident):
+        del self.keys[ident]
+
+
+def test_register_rollback_swap_and_disable():
+    from integration.hotkeys import Shortcuts
+    registry = Registry()
+    keys = Shortcuts(print, registry)
+    keys.change(api.KEYS)
+    initial = dict(registry.keys)
+    registry.denied = ord("J")
+    with pytest.raises(ValueError):
+        keys.change(dict(api.KEYS, hide="Ctrl+Alt+J", session="Ctrl+Alt+V"))
+    assert registry.keys == initial
+    with pytest.raises(OSError):
+        keys.change(dict(api.KEYS, hide="Ctrl+Alt+I"), lambda: (_ for _ in ()).throw(OSError()))
+    assert registry.keys == initial
+    keys.change(dict(api.KEYS, hide="", session="Ctrl+Alt+R", reselect="Ctrl+Alt+O"))
+    assert len(registry.keys) == 2
+    keys.close()
+    assert not registry.keys
+
+
+def test_settings_record_and_save_never_starts_service(tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtTest import QTest
+    from integration.tray import Desktop
+    from unittest.mock import Mock
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr("integration.settings_window.ROOT", tmp_path)
+    app = QApplication.instance() or QApplication([])
+    engine, store = manager.Engine(tmp_path), Settings(tmp_path)
+    ui = Desktop(app, Mock(), engine, store, True)
+    ui.keys.user = Registry()
+    ui.show_settings()
+    window = ui.window
+    try:
+        assert window.isVisible()
+        window.set_target("ko")
+        field = window.fields["toggle"]
+        QTest.keyClick(field, Qt.Key_F6, Qt.ControlModifier | Qt.ShiftModifier)
+        assert field.text() == "Ctrl+Shift+F6"
+        QTest.keyClick(window.fields["hide"], Qt.Key_Backspace)
+        window.save()
+        saved = Settings(tmp_path).data
+        assert saved["target"] == "ko" and saved["hotkeys"]["toggle"] == "Ctrl+Shift+F6"
+        assert saved["hotkeys"]["hide"] == ""
+        ui.keys.user.denied = ord("J")
+        window.fields["session"].setText("Ctrl+Alt+J")
+        window.save()
+        assert "占用" in window.feedback.text()
+        assert Settings(tmp_path).data == saved
+        assert engine.worker is None and ui.smart is None
+    finally:
+        window.close()
+        ui.close()
+        engine.close()
