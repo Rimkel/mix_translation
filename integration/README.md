@@ -1,4 +1,33 @@
-# 三模块联调
+# Mix 桌面管理器与三模块联调
+
+## 构建独立安装包
+
+在根目录使用 Windows x64、CPython 3.13 x64、JDK 21（含 jlink）、7-Zip 和 .NET Framework 4.x C# 编译器。原生依赖按 [输入法准备说明](../interaction/README.md) 下载并校验固定散列。可选 OCR 按 [采集准备说明](../capture/README.md) 安装锁定的依赖并准备 base,ko 模型。两个环境使用同一 Python 基础版本。
+
+```powershell
+py -3.13 -m venv interaction/.venv
+.\interaction\.venv\Scripts\python.exe -m pip install -e "./interaction[windows,test]"
+.\agent-java\mvnw.ps1 -q verify
+.\interaction\.venv\Scripts\python.exe -B -X utf8 -m integration.bundle --output release/MixQuick
+.\interaction\.venv\Scripts\python.exe -B -X utf8 -m integration.bundle --ocr
+```
+
+第一条打包命令只构建快译版。第二条生成含 OCR 的 `release/MixDesktop`。每次指定新的空输出路径，避免覆盖旧包。运行环境包含 CPython 和所需的 Qt 组件、JRE 21、agent.jar、原生安装清单与固定归档。OCR 独立解释器和模型只在带 `--ocr` 时复制。打包时会离屏加载控件、验证 JAR 的 /health，OCR 版还会校验模型。包内的四个 cmd 入口与安装方法见[首页](../README.md)。请从文件资源管理器运行，某些 MSIX 终端会将 AppData 写入重定向到私有目录。安装前会检查用户目录是否可直接访问。
+
+```powershell
+.\interaction\.venv\Scripts\python.exe -B -X utf8 integration/smoke_desktop.py release/MixQuick
+.\interaction\.venv\Scripts\python.exe -B -X utf8 agent-java/scripts/smoke_quick.py
+```
+
+首条测试仅在私有目录启动托盘设置，附加 `--real-api` 才会将固定样例“晚安”发送给 DeepSeek。第二条通过本机回环运行 mock，包含选人、本人过滤和热预览。更多结果见[安装版记录](verification/desktop/README.md)。
+
+## 运行边界
+
+- manager.py 由登录项或输入法按需唤起。Qt 托盘和全局键留在 64 位管理器，选择器和识别进程只在智能会话需要时启动。每次登录用专用共享页和限登录 SID 的命名管道。管道只传动作和状态。原有的五字段 Java 绑定继续使用共享内存、租约和摘要确认。
+- 原生插件经回环 HTTP 向当前 Java 实例提交草稿。快译专用 quick- 实例会话不导入事件。smart- 会话按确认选区重建，插件核对前台 HWND 和 PID。服务闲置 180 秒回收，智能会话、在途与预览期间保持运行。退出桌面管理器会清理自己启动的进程。
+- 桌面版桥使用无正文模式。开发脚本为了回放仍写入本次 `integration/runs` 目录，可能包含选区、OCR 原文、译文和测试草稿。调试结束后可删除此次运行目录。不要上传原始记录或密钥。
+
+以下为保留的旧脚本和开发回放路径。若需 `--native-ime` 请先退出桌面管理器，避免两个启动器同时发布会话。
 
 ## 数据流与边界
 

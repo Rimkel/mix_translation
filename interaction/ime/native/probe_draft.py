@@ -90,7 +90,9 @@ def exercise(pipe):
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--worker"]:
-        manage.machine.check_owner()
+        installed = manage.machine.check_owner()
+        if any(name.endswith(("/mix_control.py", "/java_preview.py")) for name in installed):
+            raise SystemExit("当前安装使用 Java，请运行隔离的 test_ime_server.py，禁止在线探测样例正文。")
         with open(manage.PIPE, "r+b", buffering=0) as connection:
             print(json.dumps(exercise(connection), indent=2))
     else:

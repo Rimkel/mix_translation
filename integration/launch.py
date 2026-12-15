@@ -179,6 +179,8 @@ def main(argv=None):
         run_dir.mkdir(parents=True)
         capture_python = python_for("capture") if args.source != "none" else None
         interaction_python = python_for("interaction") if args.ui != "none" else None
+        if capture_python:
+            print("开发联调会把原文和译文写入本次运行目录。关闭后可删除该目录，日常使用请从 Mix 托盘开启。", flush=True)
         capture_args = capture_command(args, capture_python, run_dir)
         with (JavaService(run_dir, model=args.model, native_language=args.native_language,
                           port=args.port, chat_parallelism=args.chat_parallelism) as service,

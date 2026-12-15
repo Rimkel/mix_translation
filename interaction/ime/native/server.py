@@ -56,8 +56,8 @@ def configure(profile):
                 out.write("patch:\n" + patch)
 
     sys.path.insert(0, str(BASE))
-    from input_methods.mix_translation.mix_control import seed
-    seed(profile)
+    from input_methods.mix_translation.mix_control import follow
+    follow(profile)
     from serviceManager import TextServiceManager
     manager = TextServiceManager()
     manager.load(str(BASE))

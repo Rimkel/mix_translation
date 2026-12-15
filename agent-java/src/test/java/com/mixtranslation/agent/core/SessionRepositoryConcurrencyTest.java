@@ -2,12 +2,15 @@ package com.mixtranslation.agent.core;
 
 import com.mixtranslation.agent.input.OcrInputProcessor.PreparedInput;
 import com.mixtranslation.agent.protocol.Events.ChatObserved;
+import com.mixtranslation.agent.protocol.Events.DraftResult;
 import com.mixtranslation.agent.protocol.Events.Event;
+import com.mixtranslation.agent.protocol.Events.ExplicitTarget;
 import com.mixtranslation.agent.protocol.ProtocolCodec;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+import static com.mixtranslation.agent.core.SessionRepository.*;
 
 class SessionRepositoryConcurrencyTest {
     private final SessionRepository repository = new SessionRepository();
@@ -158,5 +161,93 @@ class SessionRepositoryConcurrencyTest {
             assertEquals(i + 1, prefix.version());
             assertEquals(all.messages().subList(0, i+1), prefix.messages());
         }
+    }
+
+    @Test void longRunningSessionKeepsTheSameWindowForEveryRetainedCutoffAcrossRingWraps() {
+        String previous = null;
+        for (int round = 0; round < 24; round++) {
+            int end = (round + 1) * WINDOW;
+            for (int i = end - WINDOW + 1; i < end; i++)
+                admit("e" + i, "m" + i, 1, Integer.toString(i));
+            if (previous != null) {
+                var retained = repository.snapshot("s", previous, 10000, 1000000);
+                assertEquals(WINDOW, retained.messages().size());
+                assertEquals(Integer.toString(end - 2 * WINDOW + 1), texts(retained).getFirst());
+                assertEquals(Integer.toString(end - WINDOW), texts(retained).getLast());
+            }
+            admit("e" + end, "m" + end, 1, Integer.toString(end));
+            if (previous != null) {
+                String expired = previous;
+                assertThrows(IllegalArgumentException.class, () -> at(expired));
+            }
+            previous = "e" + end;
+            assertEquals(end, repository.version("s"));
+            assertEquals(WINDOW, repository.snapshot("s", null, 10000, 1000000).messages().size());
+            assertEquals(at(previous), at(null));
+        }
+    }
+
+    @Test void staleAliasesCannotGrowUnboundedOrResurrectSupersededRevisions() {
+        admit("first", "same", 1, "before");
+        admit("next", "same", 3, "corrected");
+        for (int i = 0; i < WINDOW - 1; i++) admit("e" + i, "m" + i, 1, "message");
+        for (int i = 0; i <= MAX_ANCHORS; i++) {
+            var alias = entry("s", "alias" + i, "same", 2, "stale");
+            assertTrue(repository.first(alias.event()));
+            assertFalse(repository.observe(alias.event(), alias.observation()));
+        }
+        assertThrows(IllegalArgumentException.class, () -> at("alias0"));
+        assertEquals(at(null), at("alias1"));
+        assertEquals(WINDOW + 1, repository.version("s"));
+        assertEquals("corrected", texts(repository.snapshot("s", "alias1", WINDOW, 12000)).getFirst());
+    }
+
+    @Test void resultAndDedupeWindowsExpireIndependently() {
+        for (int i = 0; i <= MAX_SEEN; i++) {
+            var event = entry("s", "e" + i, "m", 1, "one").event();
+            assertTrue(repository.first(event));
+            repository.result("s", new DraftResult("draft-" + i, 1, "applied", null, null));
+        }
+        assertTrue(repository.first(entry("s", "e0", "m", 1, "two").event()));
+        assertFalse(repository.first(entry("s", "e2", "m", 1, "one").event()));
+        assertThrows(IllegalArgumentException.class, () -> repository.first(entry("s", "e2", "m", 1, "two").event()));
+        var retained = repository.results("s");
+        assertEquals(MAX_RESULTS, retained.size());
+        assertEquals("draft-" + (MAX_SEEN - MAX_RESULTS + 1), retained.getFirst().draftId());
+        assertEquals("draft-" + MAX_SEEN, retained.getLast().draftId());
+    }
+
+    @Test void inFlightFactsAndDraftSnapshotsSurviveBothSessionPressureAndHistoryEviction() {
+        var f = new TestFixtures();
+        var workflow = new Workflow(CODEC, repository, TestFixtures::translate, "zh-CN", 32, 12000);
+        var first = f.chat("first", "m", 1, "I'm going to eat dinner.", "Mia");
+        var delayed = workflow.prepare(List.of(first)).getFirst();
+        var request = f.draft("draft", "好", "first", new ExplicitTarget("m", "en"));
+        var draft = workflow.prepare(List.of(request)).getFirst();
+        var correction = admit("corrected", "m", 2, "こんにちは");
+        complete(correction, "ja");
+        for (int i = 0; i <= MAX_SEEN; i++) admit("e" + i, "m" + i, 1, "new");
+        assertThrows(IllegalArgumentException.class, () -> at("first"));
+        assertTrue(workflow.process(first).isEmpty());
+        assertTrue(workflow.process(request).isEmpty());
+        assertThrows(Workflow.Conflict.class,
+                () -> workflow.process(f.chat("first", "m", 1, "changed", "Other")));
+        var result = new DraftResult("d", 1, "applied", null, null);
+        for (int i = 0; i < MAX_SESSIONS; i++) repository.result("other" + i, result);
+        assertTrue(repository.results("other0").isEmpty());
+        assertEquals(MAX_SEEN + 3, repository.version("s"));
+        var before = at(null);
+        assertEquals("ready", delayed.get().orElseThrow().payload().path("status").asText());
+        assertEquals(before, at(null), "Delayed completion must never alter a reused ring slot");
+        var proposal = draft.get().orElseThrow().payload();
+        assertEquals("ready", proposal.path("status").asText());
+        assertEquals("Mia", proposal.at("/target/author_hint").asText());
+        assertEquals("en", proposal.at("/target/language").asText());
+        assertEquals(1, proposal.path("context_version").asInt());
+        var expired = workflow.process(f.draft("retry", "好", "first", null)).orElseThrow().payload();
+        assertEquals("UNKNOWN_CONTEXT", expired.at("/error/code").asText());
+        assertEquals(MAX_SEEN + 3, expired.path("context_version").asLong());
+        for (int i = 0; i < MAX_SESSIONS; i++) repository.result("fresh" + i, result);
+        assertEquals(0, repository.version("s"), "After work completes the session must be reclaimable");
     }
 }

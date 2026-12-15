@@ -1,6 +1,0 @@
-/target/
-/.tools/
-/.m2/
-/.env
-/*.log
-/output*.jsonl

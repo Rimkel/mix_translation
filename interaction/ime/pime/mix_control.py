@@ -81,6 +81,22 @@ def seed(profile):
         pass
 
 
+def follow(profile):
+    """Retain remaps made while this backend is idle, even after tray exit."""
+    from threading import Thread
+    seed(profile)
+    def watch():
+        running = False
+        while True:
+            sleep(1)
+            latest = snapshot()["state"] != "stopped"
+            if running and not latest:
+                seed(profile)
+            running = latest
+    if profile.name.lower() == "mixtranslationime":
+        Thread(target=watch, name="MixPreferences", daemon=True).start()
+
+
 def address(profile):
     ident = os.path.normcase(os.path.normpath(profile)).encode("utf-8")
     key = hashlib.sha256(ident).hexdigest()[:32]

@@ -262,6 +262,7 @@ def uninstall():
 
 
 if __name__ == "__main__":
+    os.environ.pop("DEEPSEEK_API_KEY", None)
     actions = {"build": package.build, "install": install, "enable": enable, "start": start,
                "update": update, "editor": editor, "repair": repair,
                "uninstall": uninstall, "check": check, "status": status}

@@ -20,10 +20,10 @@ py -3.13 -m venv capture/.venv
 .\interaction\.venv\Scripts\python.exe -B -m integration.bundle --ocr
 ```
 
-默认输出到 `release/MixDesktop`。包中的 `ocr/python.exe` 运行 `capture/run.py`，包含独立解释器、锁定的 OCR 依赖和 4 份校验 SHA-256 的模型。构建会离屏验证 Qt 和基础、韩语识别器能否加载，不抓取桌面。可在没有开发环境的目录用样例图测试构建产物。
+默认输出到 `release/MixDesktop`。包中的 `desktop/ocr/python.exe` 运行 `desktop/capture/run.py`，包含独立解释器、锁定的 OCR 依赖和 4 份校验 SHA-256 的模型。构建会离屏验证 Qt 和基础、韩语识别器能否加载，不抓取桌面。可在没有开发环境的目录用样例图测试构建产物。
 
 ```powershell
-.\release\MixDesktop\ocr\python.exe -I -B .\release\MixDesktop\capture\run.py image .\capture\samples\frame_001.png --ocr-mode balanced --ocr-languages base,ko
+.\release\MixDesktop\desktop\ocr\python.exe -I -B .\release\MixDesktop\desktop\capture\run.py image .\capture\samples\frame_001.png --ocr-mode balanced --ocr-languages base,ko
 ```
 
 ## 实时 OCR 模式

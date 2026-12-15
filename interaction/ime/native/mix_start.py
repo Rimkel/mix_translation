@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import os
 import time
 
 
@@ -90,7 +91,8 @@ def launch(root):
     with launcher.open("rb") as source:
         if file_digest(source, "sha256").hexdigest() != LAUNCHER_HASH:
             raise RuntimeError("Unexpected PIMELauncher binary")
-    subprocess.Popen([str(launcher)], cwd=root, creationflags=subprocess.CREATE_NO_WINDOW,
+    subprocess.Popen([str(launcher)], cwd=root, env={k: v for k, v in os.environ.items() if k != "DEEPSEEK_API_KEY"},
+                     creationflags=subprocess.CREATE_NO_WINDOW,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

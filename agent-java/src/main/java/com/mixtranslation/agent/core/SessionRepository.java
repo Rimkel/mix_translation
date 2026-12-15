@@ -7,6 +7,7 @@ import com.mixtranslation.agent.input.OcrInputProcessor;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * Process-local, ordered facts. Hold this repository's monitor across multi-step
@@ -44,23 +45,57 @@ public final class SessionRepository {
     }
 
     private record Preview(String digest, long created) {}
+    private record Key(String sessionId, String eventId) {
+        Key(Event event) { this(event.sessionId(), event.eventId()); }
+    }
+    private record Anchor(Event event, long version) {}
+    private record Pending(Event event, Fact fact) {}
+    static final int MAX_SESSIONS = 32;
+    static final int MAX_SEEN = 4096;
+    static final int MAX_RESULTS = 256;
+    static final int WINDOW = 512;
+    static final int MAX_ANCHORS = 1024;
     private static final int MAX_PREVIEWS = 16;
     private static final long PREVIEW_TTL = TimeUnit.MINUTES.toNanos(2);
     private static final class Session {
-        final Map<String, Event> seen = new HashMap<>();
-        final LinkedHashMap<String, Fact> current = new LinkedHashMap<>();
-        final List<Fact> history = new ArrayList<>();
-        // A cutoff is a prefix length. Stale observations can name the same prefix.
-        final Map<String, Integer> anchors = new HashMap<>();
-        final List<DraftResult> results = new ArrayList<>();
+        long version;
+        // Both the oldest valid cutoff and the preceding window it could see
+        // must fit. Re-reading a retained cutoff never silently shortens it.
+        final Fact[] history = new Fact[2 * WINDOW];
+        final Map<String, Fact> current = new HashMap<>();
+        final LinkedHashMap<String, Anchor> anchors = new LinkedHashMap<>();
+        final Map<String, Pending> pending = new HashMap<>();
+        final Deque<DraftResult> results = new ArrayDeque<>();
         final Deque<Preview> previews = new ArrayDeque<>();
+
+        Fact at(long revision) {
+            return history[(int) (revision % history.length)];
+        }
+
+        void append(Fact fact) {
+            version++;
+            if (version > WINDOW) {
+                Fact old = at(version - WINDOW);
+                // A newer revision of this message may still be current.
+                current.remove(old.message.observed().messageId(), old);
+            }
+            history[(int) (version % history.length)] = fact;
+            current.put(fact.message.observed().messageId(), fact);
+        }
+
+        void anchor(Event event) {
+            anchors.put(event.eventId(), new Anchor(event, version));
+            while (anchors.size() > MAX_ANCHORS || anchors.firstEntry().getValue().version() <= version - WINDOW)
+                anchors.pollFirstEntry();
+        }
 
         void prune(long now) {
             while (!previews.isEmpty() && now - previews.getFirst().created() >= PREVIEW_TTL)
                 previews.removeFirst();
         }
     }
-    private final Map<String, Session> sessions = new HashMap<>();
+    private final LinkedHashMap<String, Session> sessions = new LinkedHashMap<>(16, .75f, true);
+    private final LinkedHashMap<Key, Event> seen = new LinkedHashMap<>();
     private final Set<String> ownAuthors;
     private final LongSupplier nanos;
 
@@ -88,34 +123,64 @@ public final class SessionRepository {
         return Workflow.sha256(OcrInputProcessor.comparisonText(text));
     }
 
-    private Session session(String id) { return sessions.computeIfAbsent(id, key -> new Session()); }
+    private Session session(String id) {
+        var existing = sessions.get(id);
+        if (existing != null) return existing;
+        if (sessions.size() == MAX_SESSIONS) {
+            // HTTP admission allows at most 12 observations and 2 drafts at once.
+            var evict = sessions.entrySet().stream().filter(entry -> entry.getValue().pending.isEmpty())
+                    .findFirst().orElseThrow(() -> new IllegalStateException("All sessions in use"));
+            sessions.remove(evict.getKey());
+        }
+        var state = new Session();
+        sessions.put(id, state);
+        return state;
+    }
+
+    /** Called under the admission lock. A delayed worker owns the original fact
+     * even if its slot in the history ring is reused before the model returns. */
+    synchronized <T> Supplier<T> retain(Event event, Supplier<T> task) {
+        var state = session(event.sessionId());
+        Fact fact = "chat.observed".equals(event.type()) ? state.at(state.version) : null;
+        state.pending.put(event.eventId(), new Pending(event, fact));
+        return () -> {
+            try { return task.get(); }
+            finally {
+                synchronized (SessionRepository.this) { state.pending.remove(event.eventId()); }
+            }
+        };
+    }
 
     /** Validate an entire batch under the admission lock before registering any event. */
-    synchronized void checkConflict(Event event) {
+    synchronized boolean checkConflict(Event event) {
         var state = sessions.get(event.sessionId());
-        if (state == null) return;
-        Event previous = state.seen.get(event.eventId());
+        Event previous = seen.get(new Key(event));
+        if (previous == null && state != null) {
+            var pending = state.pending.get(event.eventId());
+            var anchor = state.anchors.get(event.eventId());
+            if (pending != null) previous = pending.event();
+            else if (anchor != null) previous = anchor.event();
+        }
         if (previous != null && !previous.equals(event)) throw new IllegalArgumentException("Conflicting event_id");
+        return previous != null;
     }
 
     public synchronized boolean first(Event event) {
-        var state = session(event.sessionId());
-        Event previous = state.seen.putIfAbsent(event.eventId(), event);
-        if (previous != null && !previous.equals(event)) throw new IllegalArgumentException("Conflicting event_id");
-        return previous == null;
+        if (checkConflict(event)) return false;
+        seen.put(new Key(event), event);
+        if (seen.size() > MAX_SEEN) seen.pollFirstEntry();
+        return true;
     }
     public synchronized boolean observe(Event event, ChatObserved observed) {
         var state = session(event.sessionId());
         if (state.anchors.containsKey(event.eventId())) return false;
         var previous = state.current.get(observed.messageId());
         if (previous != null && previous.message.observed().revision() >= observed.revision()) {
-            state.anchors.put(event.eventId(), state.history.size());
+            state.anchor(event);
             return false;
         }
-        var fact = new Fact(event, observed);
-        state.current.putLast(observed.messageId(), fact);
-        state.history.add(fact);
-        state.anchors.put(event.eventId(), state.history.size());
+        state.append(new Fact(event, observed));
+        state.anchor(event);
         return true;
     }
     public synchronized void language(Event event, ChatObserved observed, String language) {
@@ -125,12 +190,12 @@ public final class SessionRepository {
     /** A model may only complete its own admitted revision, even after a correction. */
     synchronized void completeLanguage(Event event, ChatObserved observed, String language) {
         var state = session(event.sessionId());
-        Integer prefix = state.anchors.get(event.eventId());
-        if (prefix == null || prefix == 0)
-            throw new IllegalArgumentException("Unknown observation event");
-        Fact fact = state.history.get(prefix - 1);
+        var pending = state.pending.get(event.eventId());
+        var anchor = state.anchors.get(event.eventId());
+        if (pending == null && anchor == null) throw new IllegalArgumentException("Unknown observation event");
+        Fact fact = pending == null ? state.at(anchor.version()) : pending.fact();
         // Stale aliases have a valid cutoff but did not produce the fact.
-        if (!fact.event.equals(event) || !fact.message.observed().equals(observed))
+        if (fact == null || !fact.event.equals(event) || !fact.message.observed().equals(observed))
             throw new IllegalArgumentException("Language completion must match the admitted observation");
         if (fact.languageCompleted) {
             if (!Objects.equals(fact.message.language(), language))
@@ -158,20 +223,18 @@ public final class SessionRepository {
     }
 
     public synchronized Snapshot snapshot(String sessionId, String cutoff, int maxMessages, int maxChars) {
-        var state = session(sessionId);
-        int version = cutoff == null ? state.history.size() : state.anchors.getOrDefault(cutoff, -1);
-        if (version < 0) throw new IllegalArgumentException("Unknown context_cutoff in this session");
-        // Latest reads use the compact active index. Historical reads skip replaced
-        // revisions while walking back only as far as the requested window needs.
-        boolean latest = version == state.history.size();
-        Iterator<Fact> facts = latest ? state.current.reversed().values().iterator()
-                : state.history.subList(0, version).reversed().iterator();
-        Set<String> selectedIds = latest ? null : new HashSet<>();
+        var state = sessions.get(sessionId);
+        if (state == null && cutoff == null) return new Snapshot(0, List.of());
+        if (state == null || cutoff != null && !state.anchors.containsKey(cutoff))
+            throw new IllegalArgumentException("Unknown context_cutoff in this session");
+        long version = cutoff == null ? state.version : state.anchors.get(cutoff).version();
+        var selectedIds = new HashSet<String>();
         List<Message> selected = new ArrayList<>();
-        while (selected.size() < maxMessages && facts.hasNext()) {
-            Fact fact = facts.next();
+        long lower = Math.max(0, version - WINDOW);
+        for (long i = version; i > lower && selected.size() < maxMessages; i--) {
+            Fact fact = state.at(i);
             Message message = fact.message;
-            if (!latest && !selectedIds.add(message.observed().messageId())) continue;
+            if (!selectedIds.add(message.observed().messageId())) continue;
             // Own rows still advance the cutoff and supersede stale revisions.
             // They consume no budget in model context or reply candidates.
             if (fact.own) continue;
@@ -183,12 +246,22 @@ public final class SessionRepository {
         Collections.reverse(selected);
         return new Snapshot(version, selected);
     }
-    public synchronized long version(String sessionId) { return session(sessionId).history.size(); }
-    public synchronized void result(String sessionId, DraftResult result) { session(sessionId).results.add(result); }
-    public synchronized List<DraftResult> results(String sessionId) { return List.copyOf(session(sessionId).results); }
+    public synchronized long version(String sessionId) {
+        var state = sessions.get(sessionId);
+        return state == null ? 0 : state.version;
+    }
+    public synchronized void result(String sessionId, DraftResult result) {
+        var results = session(sessionId).results;
+        if (results.size() == MAX_RESULTS) results.removeFirst();
+        results.addLast(result);
+    }
+    public synchronized List<DraftResult> results(String sessionId) {
+        var state = sessions.get(sessionId);
+        return state == null ? List.of() : List.copyOf(state.results);
+    }
     private Fact currentObservation(Session state, Event event, ChatObserved observed) {
         Fact current = state.current.get(observed.messageId());
-        if (current == null || current != state.history.getLast()
+        if (current == null || current != state.at(state.version)
                 || !current.event.equals(event) || !current.message.observed().equals(observed))
             throw new IllegalArgumentException("Observation update must match the current event and revision");
         return current;

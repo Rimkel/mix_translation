@@ -114,7 +114,7 @@ public final class Workflow {
         if (!repository.observe(event, input)) return Optional::empty;
         var prepared = ocrProcessingEnabled ? inputProcessor.prepare(input) : PreparedInput.unchanged(input.rawText());
         if (repository.prepared(event, input, prepared)) return Optional::empty;
-        return () -> observed(event, input, prepared, prior);
+        return repository.retain(event, () -> observed(event, input, prepared, prior));
     }
     private Optional<Event> observed(Event event, ChatObserved input, PreparedInput prepared,
                                      SessionRepository.Snapshot prior) {
@@ -142,10 +142,10 @@ public final class Workflow {
         // A null v1 cutoff normally means "latest". Never look up a chat snapshot
         // for the reserved quick session, even when sharing one model process.
         if (event.sessionId().startsWith(QUICK_PREFIX))
-            return () -> Optional.of(requested(event, input, NO_CONTEXT));
+            return repository.retain(event, () -> Optional.of(requested(event, input, NO_CONTEXT)));
         try {
             var snapshot = repository.snapshot(event.sessionId(), input.contextCutoff(), maxMessages, maxChars);
-            return () -> Optional.of(requested(event, input, snapshot));
+            return repository.retain(event, () -> Optional.of(requested(event, input, snapshot)));
         } catch (IllegalArgumentException e) {
             long version = repository.version(event.sessionId());
             return () -> Optional.of(failed(event, input, version, "UNKNOWN_CONTEXT",

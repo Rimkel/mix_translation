@@ -34,6 +34,12 @@ def extract(z, name, target):
     if not target.resolve().is_relative_to(RUNTIME.resolve()):
         raise ValueError("Unsafe output path")
     target.parent.mkdir(parents=True, exist_ok=True)
+    # A concurrently running isolated probe may have a Pyd/DLL mapped.
+    # Leave identical pinned files intact. Never skip verification of changes.
+    if target.is_file() and target.stat().st_size == z.getinfo(name).file_size:
+        with z.open(name) as source, target.open("rb") as old:
+            if file_digest(source, "sha256").digest() == file_digest(old, "sha256").digest():
+                return
     with z.open(name) as source, target.open("wb") as dest:
         copyfileobj(source, dest)
 

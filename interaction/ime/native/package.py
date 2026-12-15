@@ -111,6 +111,16 @@ def files():
 
 
 def build():
+    if (ROOT.parent / "desktop/runtime/python.exe").is_file():
+        # Offline setup contains the archive-derived payload, no compiler required.
+        manifest = CACHE / "mix-manifest.json"
+        values = json.loads(manifest.read_text("utf-8"))
+        sources = files()
+        if values.keys() != sources.keys() or any(values[k] != v for k, v in SIGNED.items()):
+            raise RuntimeError("安装包清单不匹配")
+        for name, source in sources.items():
+            verify(source, values[name])
+        return digest(manifest)
     subprocess.run([sys.executable, "-B", str(HERE.parent / "prepare.py")], check=True)
     extract()
     build_resources()
