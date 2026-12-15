@@ -110,16 +110,54 @@ class ContextualWorkflowTest {
             assertEquals(List.of(), proposal.evidenceMessageIds());
             assertEquals(0, proposal.contextVersion());
             var request = translator.last();
-            assertEquals("晚安", request.text());
-            assertEquals(language, request.targetLanguage());
-            assertNull(request.replyToMessageId());
-            assertEquals(0, request.contextVersion());
-            assertTrue(request.context().isEmpty());
+            assertEquals(TranslationRequest.simple("晚安", language), request);
             assertFalse(f.codec.tree(request).toString().contains("PRIVATE-MARKER"));
         }
         assertEquals(5, translator.calls.size());
         assertEquals(2, f.repository.version("live"));
         assertEquals(0, f.repository.version("quick-abc"));
+    }
+
+    @Test void quickSessionRejectsObservationsMisroutedRequestsAndUnsafeTextBeforeModelCall() {
+        var translator = new RecordingTranslator();
+        var f = fixtures(translator);
+        String quick = "quick-abc";
+        assertThrows(IllegalArgumentException.class, () ->
+                f.process(f.chat(quick, "e1", "id", 1, "PRIVATE-MARKER", "Mia")));
+        int id = 0;
+        for (var target : Arrays.asList(null, new ExplicitTarget("id", "en"),
+                new ExplicitTarget(null, null), new ExplicitTarget(null, "fr"))) {
+            var output = f.process(f.draft(quick, "d-" + id++, "draft", 1, "晚安", TestFixtures.hash("晚安"), null, target));
+            assertEquals("TARGET_UNAVAILABLE", output.payload().at("/error/code").asText());
+        }
+        var choice = new ExplicitTarget(null, "ja");
+        for (String text : List.of("晚\n安", "晚\r安", "晚\u2028安", "晚\t安")) {
+            var output = f.process(f.draft(quick, "d-" + id++, "draft", 1, text, TestFixtures.hash(text), null, choice));
+            assertEquals("INVALID_DRAFT", output.payload().at("/error/code").asText());
+        }
+        assertEquals("UNKNOWN_CONTEXT", f.process(f.draft(quick, "bad-cutoff", "draft", 1,
+                "晚安", TestFixtures.hash("晚安"), "e1", choice)).payload().at("/error/code").asText());
+        assertEquals("HASH_MISMATCH", f.process(f.draft(quick, "bad-hash", "draft", 1,
+                "晚安", TestFixtures.hash("bad"), null, choice)).payload().at("/error/code").asText());
+        assertTrue(translator.calls.isEmpty());
+        assertEquals(0, f.repository.version(quick));
+    }
+
+    @Test void quickModelCannotProposeMultilineTextOrAffectEchoDetection() {
+        var f = new TestFixtures((text, language) ->
+                new TranslationModel.Translation(text.equals("晚安") ? "Good night!" : "OK\nEnter", "zh-CN"), 32, 12000);
+        String quick = "quick-abc";
+        var choice = new ExplicitTarget(null, "en");
+        f.process(f.draft(quick, "d1", "draft", 1, "晚安", TestFixtures.hash("晚安"), null, choice));
+        var failed = f.process(f.draft(quick, "d2", "draft", 2, "好", TestFixtures.hash("好"), null, choice));
+        assertEquals("failed", failed.payload().path("status").asText());
+        assertTrue(failed.payload().path("translated_text").isNull());
+        // Probe the repository directly: no digest from the standalone translation may suppress this row.
+        var observed = new ChatObserved("x", 1, "Me: Good night!", null, null, "ocr", TestFixtures.TIME, .9, null);
+        var event = f.event("chat.observed", "echo", quick, null, observed);
+        assertTrue(f.repository.observe(event, observed));
+        assertFalse(f.repository.prepared(event, observed,
+                com.mixtranslation.agent.input.OcrInputProcessor.PreparedInput.unchanged(observed.rawText())));
     }
 
     @Test void noContextReturnsEmptyChoicesAndOfflineSampleCanBeRetriedInKorean() {

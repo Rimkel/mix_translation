@@ -314,22 +314,7 @@ raise SystemExit(server.main())
     assert not (package.parent / "profile/PIME/Rime/pinyin_simp.userdb").exists()
 
 
-def test_embedded_rime_with_java_core_uses_session_context_for_preview(embedded, monkeypatch):
-    """Real x86 Rime service and Java HTTP adapter. Synthetic keys, no desktop I/O."""
-    from http.client import HTTPConnection
-
-    project = ROOT.parent
-    if not shutil.which("java") or not (project / "agent-java/target/agent-java-0.1.0.jar").is_file():
-        pytest.skip("Build the sibling Java service for this integration check")
-    monkeypatch.syspath_prepend(str(project))
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    from integration.service import JavaService
-
-    package, _ = embedded
-    profile = package.parent / "profile"
-    session = "native-rime-java"
-    script = package / "probe_java.py"
-    script.write_text("""
+JAVA_PROBE = """
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -370,6 +355,25 @@ def press(code, ctrl=False):
             if direction == "Down":
                 down = reply
     return down
+"""
+
+
+def test_embedded_rime_with_java_core_uses_session_context_for_preview(embedded, monkeypatch):
+    """Real x86 Rime service and Java HTTP adapter. Synthetic keys, no desktop I/O."""
+    from http.client import HTTPConnection
+
+    project = ROOT.parent
+    if not shutil.which("java") or not (project / "agent-java/target/agent-java-0.1.0.jar").is_file():
+        pytest.skip("Build the sibling Java service for this integration check")
+    monkeypatch.syspath_prepend(str(project))
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    from integration.service import JavaService
+
+    package, _ = embedded
+    profile = package.parent / "profile"
+    session = "native-rime-java"
+    script = package / "probe_java.py"
+    script.write_text(JAVA_PROBE + """
 assert "本地 mock" in press(118, True)["showMessage"]["message"]
 for spelling, word in [("chiwan","吃完"), ("fan","饭"), ("zai","再"), ("yiqi","一起"), ("wan","玩")]:
     for key in spelling.upper().encode("ascii"):
@@ -408,3 +412,82 @@ ime.handleRequest(dict(method="onDeactivate"))
                            cwd=package, timeout=20, check=True)
         finally:
             marker.unlink(missing_ok=True)
+
+
+def test_embedded_one_f8_cold_quick_preview(embedded, monkeypatch):
+    """Real x86 Rime, control pipe, Windows mappings and cold Java mock.
+
+    A test loop stands in for the tray. Synthetic keys and intercepted preview
+    rendering never touch a real application, TSF document or user profile.
+    """
+    from contextlib import ExitStack
+    import time
+
+    project = ROOT.parent
+    if not shutil.which("java") or not (project / "agent-java/target/agent-java-0.1.0.jar").is_file():
+        pytest.skip("Build the sibling Java service for this integration check")
+    monkeypatch.syspath_prepend(str(project))
+    from integration.desktop_ipc import Channel, api
+    from integration.native_session import native_session
+    from integration.service import JavaService, stop_process
+
+    package, _ = embedded
+    profile = package.parent / "MixTranslationIME"
+    monkeypatch.setenv("LOCALAPPDATA", str(profile.parent))
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    script = package / "probe_quick.py"
+    script.write_text(JAVA_PROBE + """
+from input_methods.mix_translation import java_preview
+assert java_preview.binding() is None
+assert "快捷翻译 · 英语" in press(118, True)["showMessage"]["message"]
+for key in b"WANAN":
+    result = press(key)
+options = [s.split("    〔")[0].strip() for s in result["candidateList"]]
+press(49 + options.index("晚安"))
+assert ime.draft.text == "晚安"
+assert "正在启动" in press(119, True)["showMessage"]["message"]
+assert not commits
+(Path(sys.argv[1]) / "first-f8").touch()
+assert ime._pending.future.result(timeout=40) == "Good night!"
+assert displayed.wait(2) and not commits
+assert "快捷翻译 · 英语" in rendered[0] and "Good night!" in rendered[0]
+press(121, True)
+press(121, True)
+assert commits == ["Good night!"] and not ime.translation_mode
+ime.handleRequest(dict(method="onDeactivate"))
+""", encoding="utf-8")
+    with ExitStack() as stack:
+        channel = Channel(profile)
+        stack.callback(channel.close)
+        status = dict(state="idle", hotkeys=api.KEYS, target="en", smart={})
+        requested = []
+
+        def dispatch(row):
+            requested.append(row)
+            if status["state"] == "idle":
+                status.update(state="starting")
+
+        channel.publish(status)
+        child = subprocess.Popen([str(PYTHON), "-B", "-X", "utf8", str(script), str(profile)], cwd=package)
+        stack.callback(stop_process, child)
+        deadline = time.monotonic() + 65
+        while child.poll() is None and time.monotonic() < deadline:
+            channel.process(dispatch, lambda: status)
+            channel.publish(status)
+            if len(requested) >= 2 and status["state"] == "starting" and (profile / "first-f8").is_file():
+                # Java only starts after both the prewarm and F8 have arrived.
+                from concurrent.futures import ThreadPoolExecutor
+                pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+                startup = pool.submit(JavaService(package.parent / "quick-java", model="mock").start)
+                while not startup.done():
+                    channel.publish(status)
+                    time.sleep(.04)
+                service = startup.result()
+                stack.callback(service.close)
+                instance = service.ready["instance_id"]
+                stack.enter_context(native_session(service, "quick-" + instance, "zh-CN", "mock", enabled=True))
+                status.update(state="ready", instance_id=instance)
+                channel.publish(status)
+            time.sleep(.02)
+        assert child.poll() == 0
+        assert requested == [dict(version=api.VERSION, action="prepare")] * 2

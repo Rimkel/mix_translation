@@ -597,6 +597,12 @@ def java_native(native, monkeypatch):
     """Production native code with no real window, registration or model."""
     name = "input_methods.mix_translation.java_preview"
     monkeypatch.setitem(sys.modules, "input_methods.mix_translation.protocol", protocol)
+    monkeypatch.setitem(sys.modules, "input_methods.mix_translation.focus",
+                        SimpleNamespace(current_target=lambda: native.current_target()))
+    settings = dict(state="idle", target="en")
+    control = SimpleNamespace(snapshot=lambda: settings.copy(),
+                              prepare=Mock(side_effect=RuntimeError("翻译服务不可用")))
+    monkeypatch.setitem(sys.modules, "input_methods.mix_translation.mix_control", control)
     spec = importlib.util.spec_from_file_location(name, PLUGIN / "java_preview.py")
     java = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, java)
@@ -610,7 +616,8 @@ def java_native(native, monkeypatch):
     path = tmp_path / "java-session.json"
     path.write_text(json.dumps(data), "utf-8")
     try:
-        yield SimpleNamespace(service=native, java=java, data=data, path=path)
+        yield SimpleNamespace(service=native, java=java, data=data, path=path,
+                              control=control, settings=settings)
     finally:
         path.unlink(missing_ok=True)
         tmp_path.rmdir()
@@ -644,12 +651,16 @@ def test_java_unbound_never_falls_back_or_issues_a_request(java_native, monkeypa
         t.path.write_text(json.dumps(dict(t.data, **patch)), "utf-8")
     http = Mock()
     monkeypatch.setattr(t.java, "_http", http)
-    assert "--native-ime" in command(t.service, 7)["showMessage"]["message"]
-    assert not t.service.translation_mode
-    assert dispatch(t.service, event(32, selection="普通"))["commitString"] == "普通"
+    assert "快捷翻译 · 英语" in command(t.service, 7)["showMessage"]["message"]
+    assert t.service.translation_mode
+    assert "commitString" not in dispatch(t.service, event(32, selection="普通"))
     assert "commitString" not in command(t.service, 8)
+    with pytest.raises(ValueError):
+        t.service._pending.future.result(timeout=2)
     assert "commitString" not in command(t.service, 10)
-    assert not t.service.draft.pending
+    assert t.service.draft.text == "普通" and not t.service.draft.pending
+    dispatch(t.service, event(27))
+    assert dispatch(t.service, event(32, selection="普通"))["commitString"] == "普通"
     http.assert_not_called()
 
 
@@ -697,7 +708,7 @@ def _start_preview(t):
     return t.service._pending
 
 
-def test_manual_preview_fallback_when_native_window_unavailable(preview_worker):
+def test_no_manual_bypass_when_native_window_unavailable(preview_worker):
     t = preview_worker
     pending = _start_preview(t)
     assert t.request["session_id"] == "sim-user"
@@ -708,9 +719,8 @@ def test_manual_preview_fallback_when_native_window_unavailable(preview_worker):
     assert pending.future.result(timeout=2) == "召し上がれ！"
     assert not t.service.draft.pending
     assert "commitString" not in command(t.service, 10)
-    assert "召し上がれ！" in command(t.service, 8)["showMessage"]["message"]
-    assert t.service.draft.preview == "召し上がれ！"
-    assert command(t.service, 10)["commitString"] == "召し上がれ！"
+    assert "commitString" not in command(t.service, 8)
+    assert not t.service.draft.pending
     assert "commitString" not in command(t.service, 10)
     assert t.calls == ["/health", "/events"]
 
@@ -859,14 +869,15 @@ def test_java_cancel_while_checking_health_does_not_disclose_draft(preview_worke
     assert t.calls == ["/health"]
 
 
-def test_native_displays_the_exact_proposed_text_including_literal_shortcuts(preview_worker):
-    t = preview_worker
+def test_native_displays_the_exact_proposed_text_including_literal_shortcuts(auto_preview):
+    t = auto_preview
     text = "Press Ctrl+Alt+F8"
     t.reply = lambda request: _proposal(request, text)
     pending = _start_preview(t)
     t.release.set()
     assert pending.future.result(timeout=2) == text
-    assert text in command(t.service, 8)["showMessage"]["message"]
+    t.render.set()
+    assert t.shown.wait(2) and text in t.frames[0][0]
     assert command(t.service, 10)["commitString"] == text
 
 
@@ -893,8 +904,8 @@ def test_java_foreign_or_malformed_proposal_never_authorizes_confirmation(previe
 
 
 @pytest.mark.parametrize("action", ["clock", "session", "selection", "deadline"])
-def test_java_rejects_expired_preview_changed_session_or_ambiguity(preview_worker, monkeypatch, action):
-    t, now = preview_worker, 100.0
+def test_java_rejects_expired_preview_changed_session_or_ambiguity(auto_preview, monkeypatch, action):
+    t, now = auto_preview, 100.0
     monkeypatch.setattr(t.java, "monotonic", lambda: now)
     draft = t.service.draft
     monkeypatch.setattr(draft, "_clock", lambda: now)
@@ -911,16 +922,139 @@ def test_java_rejects_expired_preview_changed_session_or_ambiguity(preview_worke
     pending.future.result(timeout=2)
     if action == "deadline":
         now += 36
-    visible = command(t.service, 8)["showMessage"]["message"]
-    if action == "selection":
-        assert "对象不明确" in visible
-    elif action == "deadline":
-        assert "失败" in visible
-    else:
-        assert "召し上がれ！" in visible
+    t.render.set()
+    if action != "deadline":
+        assert t.shown.wait(2)
+        assert ("对象不明确" if action == "selection" else "召し上がれ！") in t.frames[0][0]
     if action == "clock":
         now += 30
     if action == "session":
         t.path.write_text(json.dumps(dict(t.data, session_id="new-session")), "utf-8")
     assert "commitString" not in command(t.service, 10)
     assert not draft.pending and draft.text == "吃饭愉快！"
+
+@pytest.fixture
+def cold_ime(java_native, monkeypatch):
+    t = java_native
+    t.path.unlink()
+    t.primed, t.ready, t.shown, t.allow_response = Event(), Event(), Event(), Event()
+    t.calls, t.messages, t.requests = [], [], []
+    t.data["session_id"] = "quick-" + t.data["instance_id"]
+
+    def prepare():
+        t.primed.set()
+        if not t.ready.wait(3):
+            raise RuntimeError("启动超时")
+        return t.control.snapshot()
+
+    def publish():
+        t.path.write_text(json.dumps(t.data), "utf-8")
+        t.settings.update(state="ready", instance_id=t.data["instance_id"])
+        t.ready.set()
+
+    def window(message, editor, stopped, active, shown, duration):
+        if active():
+            t.messages.append(message)
+            shown()
+            t.shown.set()
+            stopped.wait(3)
+
+    def quick(request):
+        reply = _proposal(request, "Good night!")
+        reply["payload"].update(context_version=0, evidence_message_ids=[], target=dict(
+            message_id=None, author_hint=None, language="en"))
+        return reply
+
+    def http(port, path, timeout, body=None):
+        t.calls.append(path)
+        if path == "/health":
+            return dict(status="ok", schema_version="1.0", instance_id=t.data["instance_id"])
+        assert path == "/events"
+        request = protocol.validate_event(json.loads(body))
+        t.requests.append(request)
+        return t.reply(request)
+
+    t.control.prepare, t.publish, t.reply = prepare, publish, quick
+    monkeypatch.setattr(t.java, "_http", http)
+    monkeypatch.setitem(sys.modules, "input_methods.mix_translation.preview_window",
+                        SimpleNamespace(show_preview=window))
+    try:
+        yield t
+    finally:
+        t.service._invalidate()
+        t.ready.set()
+        t.allow_response.set()
+
+
+def start_cold(t):
+    assert "commitString" in dispatch(t.service, event(32, selection="普通"))
+    assert not t.primed.is_set() and not t.calls
+    assert "快捷翻译 · 英语" in command(t.service, 7)["showMessage"]["message"]
+    assert t.primed.wait(1) and not t.calls
+    assert "commitString" not in dispatch(t.service, event(32, selection="晚安"))
+    assert "正在启动" in command(t.service, 8)["showMessage"]["message"]
+    pending = t.service._pending
+    assert pending and not pending.future.done() and not t.calls
+    return pending
+
+
+def test_cold_prepare_uses_one_explicit_request_and_one_manual_commit(cold_ime):
+    t = cold_ime
+    pending = start_cold(t)
+    command(t.service, 8)
+    assert t.service._pending is pending
+    assert "commitString" not in command(t.service, 10)
+    t.publish()
+    assert t.shown.wait(2)
+    assert "快捷翻译 · 英语\nGood night!" in t.messages[0]
+    assert "回复" not in t.messages[0] and "未知玩家" not in t.messages[0]
+    assert len(t.requests) == 1 and t.requests[0]["session_id"] == t.data["session_id"]
+    payload = t.requests[0]["payload"]
+    assert payload["original_text"] == "晚安"
+    assert payload["explicit_target"] == dict(message_id=None, language="en")
+    assert command(t.service, 10)["commitString"] == "Good night!"
+    assert "commitString" not in command(t.service, 10)
+    assert not t.service.translation_mode and not t.service.draft.text
+
+
+@pytest.mark.parametrize("action", ["escape", "edit", "focus", "reset"])
+def test_cold_cancellation_prevents_not_yet_sent_drafts(cold_ime, action):
+    t = cold_ime
+    pending = start_cold(t)
+    if action == "escape":
+        dispatch(t.service, event(27))
+    elif action == "edit":
+        dispatch(t.service, event(8))
+    elif action == "focus":
+        t.service.current_target = lambda: None
+    else:
+        t.service.onDeactivate()
+    t.publish()
+    with pytest.raises(ValueError):
+        pending.future.result(timeout=2)
+    assert not t.calls and not t.messages
+    assert "commitString" not in command(t.service, 10)
+
+
+@pytest.mark.parametrize("patch", [
+    {"context_version": 1}, {"evidence_message_ids": ["chat-1"]},
+    {"target": {"author_hint": "Mia", "message_id": None, "language": "en"}},
+    {"target": {"author_hint": None, "message_id": "chat-1", "language": "en"}},
+    {"target": {"author_hint": None, "message_id": None, "language": "ja"}},
+])
+def test_quick_context_or_language_mismatch_never_authorizes_confirmation(cold_ime, patch):
+    t = cold_ime
+    normal = t.reply
+
+    def bad(request):
+        reply = normal(request)
+        reply["payload"].update(patch)
+        return reply
+
+    t.reply = bad
+    pending = start_cold(t)
+    t.publish()
+    with pytest.raises(ValueError):
+        pending.future.result(timeout=2)
+    assert "commitString" not in command(t.service, 10)
+    assert t.service.draft.text == "晚安"

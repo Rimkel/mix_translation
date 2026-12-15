@@ -96,7 +96,7 @@ public final class LocalEventServer implements AutoCloseable {
             } catch (Rejected e) {
                 rejected = true;
                 Map<String, Object> error = new LinkedHashMap<>();
-                error.put("error", Map.of("code", e.code, "message", "Local event request could not be completed"));
+                error.put("error", Map.of("code", e.code, "message", "无法完成本机翻译请求。"));
                 if (e.status == 409 && (e.code.equals("cursor_expired") || e.code.equals("instance_changed"))) {
                     error.put("instance_id", instanceId);
                     error.put("reset_cursor", 0);
@@ -108,10 +108,10 @@ public final class LocalEventServer implements AutoCloseable {
                     if (e.discard != null) e.discard.cancel(true);
                 }
             } catch (IllegalArgumentException e) {
-                replyJson(exchange, 400, Map.of("error", Map.of("code", "invalid_event", "message", "Invalid v1 event or request")));
+                replyJson(exchange, 400, Map.of("error", Map.of("code", "invalid_event", "message", "事件或请求格式错误。")));
             } catch (Exception e) {
                 // Never include SDK errors, request text, headers or credentials.
-                replyJson(exchange, 500, Map.of("error", Map.of("code", "service_error", "message", "Local event service failed")));
+                replyJson(exchange, 500, Map.of("error", Map.of("code", "service_error", "message", "本机翻译服务异常。")));
             }
         } finally {
             if (rejected) closeRejected(exchange);
@@ -152,6 +152,9 @@ public final class LocalEventServer implements AutoCloseable {
                 throw new Rejected(400, "input_event_required");
             inputs = List.of(input);
         }
+        String session = inputs.getFirst().sessionId();
+        if (session.startsWith(Workflow.QUICK_PREFIX) && !session.equals(Workflow.QUICK_PREFIX + instanceId))
+            throw new Rejected(409, "instance_changed");
         List<String> results;
         try { results = scheduler.execute(inputs); }
         catch (Workflow.Conflict e) { throw new Rejected(409, "conflicting_event_id"); }

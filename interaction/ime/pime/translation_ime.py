@@ -39,6 +39,7 @@ class TranslationTextService(RimeTextService):
         self._down = set()
         self._rime_keys = set()
         self._session = None
+        self._language = None
         self._pending = None
         self._label = ""
 
@@ -58,6 +59,7 @@ class TranslationTextService(RimeTextService):
         private = self.native and self.translation_mode
         self._invalidate()
         self._session = None
+        self._language = None
         self.draft.clear()
         self._target = None
         self.translation_mode = False
@@ -207,6 +209,14 @@ class TranslationTextService(RimeTextService):
                 super().showMessage(prefix + self.draft.preview + "   30 秒内 Ctrl+F10 确认", 30)
             else:
                 self.showMessage(self.draft.preview + "   30 秒内 Ctrl+Alt+F10 确认", 30)
+        elif self._language:
+            from .java_preview import target_label
+            mode = target_label({"language": self._language}, quick=True)
+            if self.draft.text or self.spelling:
+                self.showMessage(mode + "  ·  暂存  " + self.draft.text + "  " + self.spelling, 10)
+            else:
+                model = "本地 mock" if self._session and self._session.model == "mock" else "DeepSeek"
+                self.showMessage(mode + "  ·  Ctrl+F8 发送暂存给 " + model + "  ·  Esc 取消", 6)
         elif self.draft.text or self.spelling:
             self.showMessage("暂存  " + self.draft.text + "  " + self.spelling, 10)
         elif self._session is not None:
@@ -215,52 +225,50 @@ class TranslationTextService(RimeTextService):
         else:
             self.showMessage("翻译模式  ·  选词后按 Ctrl+Alt+F8  ·  Esc 取消", 5)
 
-    def _java_session(self):
+    def _begin_sentence(self):
         # The portable E2 worker has no native client or network path.
         if not self.native or self._offline_fixture:
-            return True
-        from .java_preview import binding
-        session = binding()
-        if session is None or (self._session is not None and session != self._session):
-            self._invalidate()
-            if session is None and not self.translation_mode:
-                self.showMessage("请先用 --native-ime 启动翻译核心，再按 Ctrl+F7 开启翻译", 6)
-            else:
-                self.showMessage("翻译会话已断开或改变，请按 Esc 退出后重新开启", 6)
-            return False
-        self._session = session
-        return True
+            return
+        from .java_preview import current_binding, managed, prewarm
+        self._session = current_binding()
+        if managed(self._session):
+            from .mix_control import snapshot
+            self._language = snapshot().get("target", "en")
+            prewarm()
 
     def _java_preview(self):
-        from .java_preview import Preview
+        from .java_preview import Preview, current_binding, managed
         if not self.draft.text.strip():
             self.showMessage("请先选词，输入一行中文")
-            return
-        if self.draft.preview:
-            self._preview()
             return
         try:
             if self._pending is not None and self._pending.stopped.is_set():
                 self._invalidate()
             if self._pending is None:
-                self._pending = Preview(self._session, self.draft, self._target)
-                self.showMessage("正在翻译，完成后自动预览  ·  Esc 取消", 2)
+                # Pin each F8 to the current instance. A later F8 can restart
+                # an idle service without moving a draft into a legacy session.
+                if self._language and managed(self._session):
+                    self._session = current_binding()
+                    if not managed(self._session):
+                        self._session = None
+                        self.showMessage("旧脚本占用翻译服务，请退出脚本后重试", 6)
+                        return
+                self._pending = Preview(self._session, self.draft, self._target, language=self._language)
+                self.showMessage(("正在翻译" if self._session else "正在启动翻译服务")
+                                 + "，完成后自动预览  ·  Esc 取消", 4)
                 return
             if not self._pending.poll():
                 self.showMessage("正在翻译，完成后自动预览", 2)
                 return
-            if self._pending.visible():
-                return
-            pending, self._pending = self._pending, None
-            text = pending.result()
-            pending.cancel()
-            if text is None:
+            pending = self._pending
+            if pending.future.exception():
+                self._invalidate()
+                self.showMessage(pending.error + "，请按 Ctrl+F8 重试", 6)
+            elif pending.result() is None:
                 self.showMessage("回复对象不明确，请补充上下文，或输入 /u 后按空格选择快译语言", 6)
-                return
-            if self._bound():
-                self._label = pending.label
-                self.draft.accept_preview(text, version=pending.version, digest=pending.digest)
-                self._preview()
+            elif pending.display_failed or not pending.valid_session():
+                self._invalidate()
+                self.showMessage("未显示有效译文，请按 Ctrl+F8 重新预览", 6)
         except (ValueError, RuntimeError, OSError):
             self._invalidate()
             self.showMessage("翻译失败或服务忙，未上屏。请检查翻译核心后重试", 6)
@@ -280,8 +288,7 @@ class TranslationTextService(RimeTextService):
             else:
                 self.showMessage("请先完成拼音选词")
         elif code == VK_F7:
-            if not self._java_session():
-                return
+            self._begin_sentence()
             self.translation_mode = True
             if self.native:
                 self.createSession()
@@ -291,9 +298,7 @@ class TranslationTextService(RimeTextService):
             self._preview()
         elif not self.translation_mode:
             self.showMessage("先按 Ctrl+Alt+F7 开启翻译模式")
-        elif not self._java_session():
-            return
-        elif self._session is not None and code == VK_F8:
+        elif self.native and not self._offline_fixture and code == VK_F8:
             self._java_preview()
         elif code == VK_F8:
             try:
@@ -307,14 +312,15 @@ class TranslationTextService(RimeTextService):
                 if self._pending is not None:
                     pending = self._pending
                     if not pending.visible():
-                        if pending.stopped.is_set() or pending.display_failed:
+                        if pending.stopped.is_set() or pending.display_failed or pending.shown_until:
+                            self._invalidate()
                             self.showMessage("未显示有效译文，请按 Ctrl+F8 重新预览")
                         elif not pending.future.done():
                             self.showMessage("正在翻译，请等待预览", 2)
                         return
                     # Never call TSF or mutate the draft from the worker.
                     text = pending.result()
-                    if not text or not pending.visible():
+                    if not text or not pending.visible() or pending.language != self._language:
                         return
                     self.draft.accept_preview(text, version=pending.version, digest=pending.digest)
                     pending.cancel()
@@ -329,6 +335,7 @@ class TranslationTextService(RimeTextService):
                         # One opted-in sentence per explicit activation.
                         self.translation_mode = False
                         self._session = None
+                        self._language = None
                         self.candidateList = []
                         self.currentReply.update(showCandidates=False, candidateList=[])
                     self.hideMessage()

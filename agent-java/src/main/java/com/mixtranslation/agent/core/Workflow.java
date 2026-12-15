@@ -19,6 +19,9 @@ import java.util.function.Supplier;
 
 /** Admit facts and freeze context in input order. No provider call holds the repository lock. */
 public final class Workflow {
+    public static final String QUICK_PREFIX = "quick-";
+    private static final Set<String> QUICK_LANGUAGES = Set.of("en", "ja", "ko");
+    private static final SessionRepository.Snapshot NO_CONTEXT = new SessionRepository.Snapshot(0, List.of());
     private final ProtocolCodec codec;
     private final SessionRepository repository;
     private final TranslationModel model;
@@ -79,6 +82,8 @@ public final class Workflow {
             for (Event event : inputs) {
                 if (!event.sessionId().equals(inputs.getFirst().sessionId()))
                     throw new IllegalArgumentException("Mixed sessions");
+                if (event.sessionId().startsWith(QUICK_PREFIX) && "chat.observed".equals(event.type()))
+                    throw new IllegalArgumentException("Quick sessions cannot import observations");
                 Event previous = unique.putIfAbsent(event.eventId(), event);
                 if (previous != null && !previous.equals(event)) throw new Conflict();
                 try { repository.checkConflict(event); }
@@ -116,7 +121,7 @@ public final class Workflow {
         Event result;
         if (!prepared.usable()) {
             result = output(event, "chat.translated", new ChatTranslated(input.messageId(), input.revision(), null,
-                    nativeLanguage, "und", "failed", new Events.Error(prepared.errorCode(), "OCR text is empty or unreadable; submit a corrected revision")));
+                    nativeLanguage, "und", "failed", new Events.Error(prepared.errorCode(), "识别文字为空或无法读取，请重新识别。")));
             return Optional.of(inputAudit(result, input, prepared));
         }
         try {
@@ -129,33 +134,48 @@ public final class Workflow {
                     translation.text(), nativeLanguage, translation.detectedLanguage(), "ready", null));
         } catch (Exception e) {
             result = output(event, "chat.translated", new ChatTranslated(input.messageId(), input.revision(),
-                    null, nativeLanguage, "und", "failed", new Events.Error("MODEL_ERROR", "Translation unavailable or invalid")));
+                    null, nativeLanguage, "und", "failed", new Events.Error("MODEL_ERROR", "翻译服务暂不可用，请重试。")));
         }
         return Optional.of(inputAudit(result, input, prepared));
     }
     private Supplier<Optional<Event>> prepareDraft(Event event, DraftRequested input) {
+        // A null v1 cutoff normally means "latest". Never look up a chat snapshot
+        // for the reserved quick session, even when sharing one model process.
+        if (event.sessionId().startsWith(QUICK_PREFIX))
+            return () -> Optional.of(requested(event, input, NO_CONTEXT));
         try {
             var snapshot = repository.snapshot(event.sessionId(), input.contextCutoff(), maxMessages, maxChars);
             return () -> Optional.of(requested(event, input, snapshot));
         } catch (IllegalArgumentException e) {
             long version = repository.version(event.sessionId());
             return () -> Optional.of(failed(event, input, version, "UNKNOWN_CONTEXT",
-                    "Context cutoff is not imported in this session"));
+                    "此会话中没有可用的指定快照，请重新预览。"));
         }
     }
     private Event requested(Event event, DraftRequested input, SessionRepository.Snapshot snapshot) {
         long version = snapshot.version();
         if (!sha256(input.originalText()).equals(input.originalTextSha256()))
-            return failed(event, input, version, "HASH_MISMATCH", "Original UTF-8 text does not match the supplied hash");
-        if (input.originalText().isBlank()) return failed(event, input, version, "EMPTY_DRAFT", "Draft text is blank");
+            return failed(event, input, version, "HASH_MISMATCH", "草稿校验失败，请重新预览。");
+        if (input.originalText().isBlank()) return failed(event, input, version, "EMPTY_DRAFT", "请先输入草稿。");
+        boolean quick = event.sessionId().startsWith(QUICK_PREFIX);
+        if (quick) {
+            var choice = input.explicitTarget();
+            if (input.contextCutoff() != null)
+                return failed(event, input, 0, "UNKNOWN_CONTEXT", "快捷翻译不使用聊天快照。");
+            if (choice == null || choice.messageId() != null || choice.language() == null
+                    || !QUICK_LANGUAGES.contains(choice.language()))
+                return failed(event, input, 0, "TARGET_UNAVAILABLE", "快捷翻译请选择英语、日语或韩语。");
+            if (!singleLine(input.originalText()))
+                return failed(event, input, 0, "INVALID_DRAFT", "请输入单行草稿。");
+        }
         if (input.explicitTarget() != null && input.explicitTarget().messageId() != null
                 && snapshot.messages().stream().anyMatch(message ->
                     message.observed().messageId().equals(input.explicitTarget().messageId()) && !message.prepared().usable()))
-            return failed(event, input, version, "INPUT_UNUSABLE", "Selected OCR observation requires a corrected revision");
+            return failed(event, input, version, "INPUT_UNUSABLE", "所选消息无法识别，请重新选择。");
         TargetResolver.Resolution resolution;
         try { resolution = resolver.resolve(input, snapshot); }
         catch (IllegalArgumentException e) {
-            return failed(event, input, version, "TARGET_UNAVAILABLE", "Explicit message is outside the retained snapshot");
+            return failed(event, input, version, "TARGET_UNAVAILABLE", "所选消息已过期，请重新选择。");
         }
         if (resolution.target() == null)
             return output(event, "draft.proposed", new DraftProposed(input.draftId(), input.draftVersion(), input.originalTextSha256(),
@@ -164,18 +184,26 @@ public final class Workflow {
             Target target = resolution.target();
             if (!ProtocolCodec.validLanguage(target.language()) || target.language().split("-")[0].equalsIgnoreCase("und"))
                 throw new IllegalArgumentException("Unknown target language");
-            var translation = model.translate(new TranslationRequest(input.originalText(), target.language(),
+            var request = quick ? TranslationRequest.simple(input.originalText(), target.language())
+                    : new TranslationRequest(input.originalText(), target.language(),
                     input.nativeLanguage(), "draft", version, target.messageId(),
                     TranslationContextBuilder.draft(snapshot, target.messageId(), resolution.evidence()), glossary.version(),
                     // Native language is a hint, not a constraint on mixed-language drafts.
-                    glossary.lookup(input.originalText(), "und", target.language())));
+                    glossary.lookup(input.originalText(), "und", target.language()));
+            var translation = model.translate(request);
             validate(translation);
-            repository.preview(event.sessionId(), translation.text());
+            if (quick && !singleLine(translation.text()))
+                return failed(event, input, 0, "MODEL_ERROR", "译文含换行或控制字符，请重新预览。");
+            if (!quick) repository.preview(event.sessionId(), translation.text());
             return output(event, "draft.proposed", new DraftProposed(input.draftId(), input.draftVersion(), input.originalTextSha256(),
                     "ready", translation.text(), target, resolution.evidence(), version, null, null));
         } catch (Exception e) {
-            return failed(event, input, version, "MODEL_ERROR", "Translation unavailable or invalid");
+            return failed(event, input, version, "MODEL_ERROR", "翻译服务暂不可用，请重试。");
         }
+    }
+    private static boolean singleLine(String value) {
+        return value.codePoints().noneMatch(c -> Character.isISOControl(c) || c == 0x2028 || c == 0x2029)
+                && StandardCharsets.UTF_8.newEncoder().canEncode(value);
     }
     private void validate(TranslationModel.Translation value) {
         if (value == null || value.text() == null || value.text().isBlank() || value.text().length() > 32000

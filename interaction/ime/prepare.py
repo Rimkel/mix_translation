@@ -63,7 +63,7 @@ def prepare():
         'patch:\n  schema_list:\n    - schema: pinyin_simp\n', encoding="utf-8")
     plugin = PYTHON / "input_methods/mix_translation"
     plugin.mkdir(exist_ok=True)
-    for name in ("ime.json", "translation_ime.py", "focus.py", "java_preview.py", "preview_window.py"):
+    for name in ("ime.json", "translation_ime.py", "focus.py", "java_preview.py", "preview_window.py", "mix_control.py", "ime_commands.py"):
         copyfile(ROOT / "ime/pime" / name, plugin / name)
     for name in ("ime_draft.py", "protocol.py"):
         copyfile(ROOT / "src/desktop_interaction" / name, plugin / name)

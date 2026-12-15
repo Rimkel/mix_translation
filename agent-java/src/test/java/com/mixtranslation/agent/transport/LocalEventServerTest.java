@@ -86,6 +86,26 @@ class LocalEventServerTest {
         Event request = draft("d", "one");
         assertEquals(post(request).body(), post(request).body());
     }
+    @Test void quickSessionIsBoundToHealthInstanceAndNeverBecomesAFeed() throws Exception {
+        String session = "quick-" + json(get("/health")).path("instance_id").asText();
+        var draft = new DraftRequested("draft-1", 1, "晚安", Workflow.sha256("晚安"), "zh-CN", null,
+                new ExplicitTarget(null, "ko"), null);
+        assertEquals(200, post(chat("chat", "live", "Hello!")).statusCode());
+        var stale = post(event("draft.requested", "d", "quick-old", "r", draft));
+        assertEquals(409, stale.statusCode());
+        assertEquals("instance_changed", json(stale).at("/error/code").asText());
+        assertEquals(400, post(chat("wrong-mode", session, "Hello!")).statusCode());
+        var input = event("draft.requested", "d", session, "r", draft);
+        var response = post(input);
+        assertEquals(200, response.statusCode());
+        assertEquals(response.body(), post(input).body());
+        var proposal = codec.payload(codec.read(response.body()), DraftProposed.class);
+        assertEquals("잘 자요!", proposal.translatedText());
+        assertEquals(0, proposal.contextVersion());
+        assertEquals(new Target(null, null, "ko"), proposal.target());
+        assertTrue(proposal.evidenceMessageIds().isEmpty());
+        assertTrue(json(get("/translations?session_id=" + session)).path("events").isEmpty());
+    }
     @Test void ocrPreparationAuditAndRejectedRevisionTraverseHttpAndDisplayFeed() throws Exception {
         String raw = "  Ｈｅｌｌｏ！  ";
         var observed = event("chat.observed", "ocr-e1", "s", null,

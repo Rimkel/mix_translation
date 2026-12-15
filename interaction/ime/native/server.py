@@ -34,6 +34,7 @@ def session_fingerprint():
 
 
 def configure(profile):
+    os.environ.pop("DEEPSEEK_API_KEY", None)
     # Rime reads APPDATA during its first import. Only change this child's env.
     if profile is None:
         profile = Path(os.environ["LOCALAPPDATA"]) / "MixTranslationIME"
@@ -55,6 +56,8 @@ def configure(profile):
                 out.write("patch:\n" + patch)
 
     sys.path.insert(0, str(BASE))
+    from input_methods.mix_translation.mix_control import seed
+    seed(profile)
     from serviceManager import TextServiceManager
     manager = TextServiceManager()
     manager.load(str(BASE))
