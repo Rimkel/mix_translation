@@ -126,7 +126,8 @@ def validate_event(event: Any) -> dict:
             if p["status"] == "ready":
                 _target(p["target"], "target")
             elif p["status"] == "needs_selection":
-                _require(isinstance(p.get("candidates"), list) and bool(p["candidates"]),
+                # An empty array means no usable context. It is not a ready draft.
+                _require(isinstance(p.get("candidates"), list),
                          "needs_selection requires candidates")
                 for candidate in p["candidates"]:
                     _target(candidate, "candidate")

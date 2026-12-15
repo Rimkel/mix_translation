@@ -97,6 +97,46 @@ class ContextualWorkflowTest {
         assertEquals(2, request.contextVersion());
     }
 
+    @Test void quickDraftExposesOnlyCurrentTextAndLanguageToTranslator() {
+        var translator = new RecordingTranslator();
+        var f = fixtures(translator); // Any call to the reply model fails this test.
+        f.process(f.chat("live", "e1", "player-message", 1, "PRIVATE-MARKER", "Mia"));
+        f.process(f.chat("live", "e2", "player-message2", 1, "もう寝ます。おやすみ！", "ユキ"));
+        for (String language : List.of("en", "ja", "ko")) {
+            var output = f.process(f.draft("quick-abc", "d-" + language, "draft", 1,
+                    "晚安", TestFixtures.hash("晚安"), null, new ExplicitTarget(null, language)));
+            var proposal = f.codec.payload(output, DraftProposed.class);
+            assertEquals(new Target(null, null, language), proposal.target());
+            assertEquals(List.of(), proposal.evidenceMessageIds());
+            assertEquals(0, proposal.contextVersion());
+            var request = translator.last();
+            assertEquals("晚安", request.text());
+            assertEquals(language, request.targetLanguage());
+            assertNull(request.replyToMessageId());
+            assertEquals(0, request.contextVersion());
+            assertTrue(request.context().isEmpty());
+            assertFalse(f.codec.tree(request).toString().contains("PRIVATE-MARKER"));
+        }
+        assertEquals(5, translator.calls.size());
+        assertEquals(2, f.repository.version("live"));
+        assertEquals(0, f.repository.version("quick-abc"));
+    }
+
+    @Test void noContextReturnsEmptyChoicesAndOfflineSampleCanBeRetriedInKorean() {
+        var f = new TestFixtures(new com.mixtranslation.agent.model.MockTranslationModel(), 32, 12000);
+        var empty = f.process(f.draft("d1", "好", null, null)).payload();
+        assertEquals("needs_selection", empty.path("status").asText());
+        assertTrue(empty.path("translated_text").isNull());
+        assertTrue(empty.path("target").isNull());
+        assertTrue(empty.path("candidates").isArray() && empty.path("candidates").isEmpty());
+        for (var sample : Map.of("晚安", "잘 자요!", "好", "좋아요.", "吃完饭再一起玩", "다 먹고 나서 같이 놀아요.").entrySet()) {
+            String text = sample.getKey();
+            var retry = f.draft("quick-abc", "d-" + text, "draft", 2,
+                    text, TestFixtures.hash(text), null, new ExplicitTarget(null, "ko"));
+            assertEquals(sample.getValue(), f.process(retry).payload().path("translated_text").asText());
+        }
+    }
+
     @Test void inboundUsesPriorSameChannelFactsAndExcludesSelfIncludingOldRevision() {
         var translator = new RecordingTranslator();
         var f = fixtures(translator);

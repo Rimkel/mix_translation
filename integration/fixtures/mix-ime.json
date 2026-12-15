@@ -1,0 +1,9 @@
+{
+  "title": "Mix 输入法回归 · 晚饭和晚安",
+  "duration_seconds": 24,
+  "messages": [
+    {"id": "mia", "at_seconds": 1, "text": "Mia: I'm going to eat dinner."},
+    {"id": "yuki", "at_seconds": 4, "text": "ユキ: おやすみなさい"},
+    {"id": "self", "at_seconds": 9, "text": "我: Good night!"}
+  ]
+}

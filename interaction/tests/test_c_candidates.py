@@ -92,6 +92,16 @@ class Harness:
 
 
 class CandidateAuthorityTests(unittest.TestCase):
+    def test_empty_candidates_are_valid_but_never_confirmable(self):
+        h = Harness()
+        request = h.controller.request(preview=True)
+        h.controller.receive(h.proposal(request, status="needs_selection", text=None, candidates=[]))
+        self.assertEqual(h.controller.state, State.SELECTION)
+        self.assertFalse(h.controller.confirm_preview())
+        h.controller.receive(h.proposal(request))
+        self.assertFalse(h.controller.confirm_preview())
+        self.assertEqual(h.input.writes, [])
+
     def test_same_request_ready_after_needs_selection_cannot_promote_or_read_input(self):
         h = Harness()
         request = h.ambiguous()

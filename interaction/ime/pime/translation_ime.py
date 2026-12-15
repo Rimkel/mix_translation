@@ -255,7 +255,7 @@ class TranslationTextService(RimeTextService):
             text = pending.result()
             pending.cancel()
             if text is None:
-                self.showMessage("回复对象不明确，请补充对象或上下文后重新翻译", 6)
+                self.showMessage("回复对象不明确，请补充上下文，或输入 /u 后按空格选择快译语言", 6)
                 return
             if self._bound():
                 self._label = pending.label

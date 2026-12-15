@@ -249,7 +249,7 @@ class Preview:
             if self.future.exception() is not None:
                 message = "翻译失败，请检查连接，按 Ctrl+F8 重试"
             elif self.future.result() is None:
-                message = "回复对象不明确，请补充玩家名或上下文，再按 Ctrl+F8"
+                message = "回复对象不明确，请补充上下文，或输入 /u 后按空格选择快译语言"
             else:
                 message = self.label + "\n" + self.future.result() + "\nCtrl+F10 确认上屏    ·    Esc 取消    ·    30 秒内有效"
 

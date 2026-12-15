@@ -777,12 +777,14 @@ def test_visible_preview_never_survives_invalidations(auto_preview, reason, monk
     assert not pending.visible()
 
 
-def test_auto_preview_ambiguity_and_failure_never_allow_confirmation(auto_preview):
+@pytest.mark.parametrize("empty", [True, False])
+def test_auto_preview_ambiguity_and_failure_never_allow_confirmation(auto_preview, empty):
     t = auto_preview
     def ambiguous(request):
         reply = _proposal(request)
         data = reply["payload"]
-        data.update(status="needs_selection", candidates=[data["target"]], target=None, translated_text=None)
+        data.update(status="needs_selection", candidates=[] if empty else [data["target"]],
+                    target=None, translated_text=None)
         return reply
     t.reply = ambiguous
     pending = _start_preview(t)
@@ -790,6 +792,8 @@ def test_auto_preview_ambiguity_and_failure_never_allow_confirmation(auto_previe
     t.release.set()
     assert t.shown.wait(2)
     assert "对象不明确" in t.frames[0][0]
+    if empty:
+        assert "选择快译语言" in t.frames[0][0]
     assert not pending.visible() and "commitString" not in command(t.service, 10)
     assert t.service.draft.text == "吃饭愉快！"
 
