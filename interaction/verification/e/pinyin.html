@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Mix · 浏览器拼音测试</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f2f6f8; color: #162d42; font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif }
+  main { max-width: 660px; margin: 0 auto; padding: clamp(12px, 3vw, 28px) }
+  header, .row { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap }
+  h1 { font-size: 22px; margin: 0 auto 0 0 }
+  p { margin: 8px 0 14px }
+  code { font-size: 15px; font-weight: bold; color: #006d61 }
+  section { margin: 10px 0; padding: 12px 16px; border: 1px solid #d9e3ea; background: white; border-radius: 12px }
+  .row { color: #53677a; font-size: 13px; margin-bottom: 7px }
+  .name { margin-right: auto; color: #162d42; font-size: 15px; font-weight: 600 }
+  .field { display: block; width: 100%; min-height: 42px; padding: 7px 10px; border-radius: 6px; border: 1px solid #a7b9c7; color: #162d42; font: 18px/1.45 "Microsoft YaHei", sans-serif; overflow-wrap: anywhere }
+  textarea { resize: vertical }
+  .field:focus { outline: 2px solid #037e70; outline-offset: 1px }
+  output, .local { padding: 2px 9px; background: #edf2f7; border-radius: 6px; font-size: 13px }
+  output[data-state="match"], .local { color: #006354; background: #daf5ec }
+  output[data-state="busy"] { color: #1553a7; background: #e5f0ff }
+  output[data-state="different"] { color: #924716; background: #fff1de }
+  footer { font-size: 13px; color: #53677a; margin-top: 12px }
+</style>
+<main>
+  <header><h1>浏览器拼音测试</h1><span class="local">离线 · 不保存</span></header>
+  <p>选中 Mix 普通拼音，在每个框里输入 <code>nihao</code>，按空格选出 <strong>你好</strong>。</p>
+  <section>
+    <div class="row">
+      <label class="name" for="single">单行输入 · input</label>
+      <span>已合成 <b>0</b> 次</span><output>等待输入</output>
+    </div>
+    <input id="single" class="field" type="text" autocomplete="off" spellcheck="false">
+  </section>
+  <section>
+    <div class="row">
+      <label class="name" for="multi">多行输入 · textarea</label>
+      <span>已合成 <b>0</b> 次</span><output>等待输入</output>
+    </div>
+    <textarea id="multi" class="field" rows="2" autocomplete="off" spellcheck="false"></textarea>
+  </section>
+  <section>
+    <div class="row">
+      <span class="name" id="rich-label">可编辑区域 · contenteditable</span>
+      <span>已合成 <b>0</b> 次</span><output>等待输入</output>
+    </div>
+    <div id="rich" class="field" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="rich-label" spellcheck="false"></div>
+  </section>
+  <footer>“一致”表示正文恰好是“你好”。合成次数只统计结束时有文字的组词事件。刷新页面重新测试。</footer>
+</main>
+<script>
+  for (const section of document.querySelectorAll('section')) {
+    const field = section.querySelector('.field');
+    const counter = section.querySelector('b');
+    const status = section.querySelector('output');
+    let composing = false;
+    let count = 0;
+
+    function render() {
+      const text = field.isContentEditable ? field.innerText : field.value;
+      const state = composing ? 'busy' : !text ? 'empty' : text === '你好' ? 'match' : 'different';
+      counter.textContent = count;
+      status.dataset.state = state;
+      status.textContent = { busy: '正在组词', empty: '等待输入', match: '一致', different: '不同' }[state];
+    }
+
+    field.addEventListener('compositionstart', () => {
+      composing = true;
+      render();
+    });
+    field.addEventListener('input', event => {
+      if (event.isComposing) composing = true;
+      render();
+    });
+    field.addEventListener('compositionend', event => {
+      if (event.data) count++;
+      composing = false;
+      // Some browsers apply the final DOM edit after compositionend.
+      requestAnimationFrame(render);
+    });
+  }
+</script>
+</html>

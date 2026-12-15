@@ -1,0 +1,368 @@
+{
+  "provenance": "Synthetic one-digit replacement; same text row geometry, actual small pixel footprint.",
+  "frames": [
+    {
+      "image": "localized_000.png",
+      "captured_at": "2026-10-31T16:00:00.000+08:00",
+      "sample_clock_ms": 0,
+      "messages": [
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            28,
+            80,
+            51
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              80,
+              51
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            96,
+            465,
+            169
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              357,
+              127
+            ],
+            [
+              102,
+              138,
+              465,
+              169
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            206,
+            388,
+            237
+          ],
+          "line_boxes": [
+            [
+              36,
+              206,
+              388,
+              237
+            ]
+          ]
+        },
+        {
+          "logical_id": "b7",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            274,
+            80,
+            297
+          ],
+          "line_boxes": [
+            [
+              36,
+              274,
+              80,
+              297
+            ]
+          ]
+        },
+        {
+          "logical_id": "b8",
+          "raw_text": "Alice: Meet at gate 1",
+          "bbox": [
+            36,
+            342,
+            332,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              342,
+              332,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b9",
+          "raw_text": "Alice: Meet at gate 2",
+          "bbox": [
+            36,
+            410,
+            332,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              332,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "localized_001.png",
+      "captured_at": "2026-10-31T16:00:00.500+08:00",
+      "sample_clock_ms": 500,
+      "messages": [
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            28,
+            80,
+            51
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              80,
+              51
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            96,
+            465,
+            169
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              357,
+              127
+            ],
+            [
+              102,
+              138,
+              465,
+              169
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            206,
+            388,
+            237
+          ],
+          "line_boxes": [
+            [
+              36,
+              206,
+              388,
+              237
+            ]
+          ]
+        },
+        {
+          "logical_id": "b7",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            274,
+            80,
+            297
+          ],
+          "line_boxes": [
+            [
+              36,
+              274,
+              80,
+              297
+            ]
+          ]
+        },
+        {
+          "logical_id": "b8",
+          "raw_text": "Alice: Meet at gate 1",
+          "bbox": [
+            36,
+            342,
+            332,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              342,
+              332,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "d-gate-3",
+          "raw_text": "Alice: Meet at gate 3",
+          "bbox": [
+            36,
+            410,
+            332,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              332,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "localized_002.png",
+      "captured_at": "2026-10-31T16:00:00.750+08:00",
+      "sample_clock_ms": 750,
+      "messages": [
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            28,
+            80,
+            51
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              80,
+              51
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            96,
+            465,
+            169
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              357,
+              127
+            ],
+            [
+              102,
+              138,
+              465,
+              169
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            206,
+            388,
+            237
+          ],
+          "line_boxes": [
+            [
+              36,
+              206,
+              388,
+              237
+            ]
+          ]
+        },
+        {
+          "logical_id": "b7",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            274,
+            80,
+            297
+          ],
+          "line_boxes": [
+            [
+              36,
+              274,
+              80,
+              297
+            ]
+          ]
+        },
+        {
+          "logical_id": "b8",
+          "raw_text": "Alice: Meet at gate 1",
+          "bbox": [
+            36,
+            342,
+            332,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              342,
+              332,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "d-gate-3",
+          "raw_text": "Alice: Meet at gate 3",
+          "bbox": [
+            36,
+            410,
+            332,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              332,
+              441
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

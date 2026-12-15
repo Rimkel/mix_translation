@@ -1,0 +1,6 @@
+{"time": "2026-12-12T07:17:58.727260+00:00", "event": "engine", "sample": "e2", "hwnd": 1249268, "schema": "pinyin_simp", "rime": "1.2.9", "service": "TranslationTextService", "bits": 32}
+{"time": "2026-12-12T07:18:13.610944+00:00", "event": "bound", "sample": "e2", "hwnd": 1249268, "pid": 53344, "control": 725480, "runtime_id": [42, 725480], "path": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\\Notepad\\Notepad.exe", "document": ""}
+{"time": "2026-12-12T07:18:20.818872+00:00", "event": "step", "sample": "e2", "hwnd": 1249268, "action": "mode", "candidates": [], "mode": true, "draft": "", "preview": null, "version": 1, "commit": "", "document": ""}
+{"time": "2026-12-12T07:18:45.272474+00:00", "event": "step", "sample": "e2", "hwnd": 1249268, "action": "choose", "candidates": ["吃完", "吃", "持", "池", "迟"], "mode": true, "draft": "吃完", "preview": null, "version": 2, "commit": "", "document": ""}
+{"time": "2026-12-12T07:18:59.636072+00:00", "event": "disarmed", "sample": "e2", "hwnd": 1249268, "reason": "activity_monitor_lost"}
+{"time": "2026-12-12T07:19:36.065591+00:00", "event": "closed", "sample": "e2", "hwnd": 1249268}

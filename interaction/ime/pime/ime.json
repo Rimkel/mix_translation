@@ -1,0 +1,11 @@
+{
+  "name": "Mix Translation · 翻译拼音",
+  "version": "0.3",
+  "guid": "{7DE9EAF7-E317-4D6D-933E-54485B7441D4}",
+  "locale": "zh-Hans-CN",
+  "fallbackLocale": "zh-CN",
+  "icon": "icon.ico",
+  "win8_icon": "",
+  "moduleName": "translation_ime",
+  "serviceName": "TranslationTextService"
+}

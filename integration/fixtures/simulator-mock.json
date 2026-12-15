@@ -1,0 +1,8 @@
+{
+  "title": "本地示例 · 吃饭与泡澡",
+  "duration_seconds": 15,
+  "messages": [
+    {"id": "dinner", "at_seconds": 0.5, "text": "I'm going to eat dinner."},
+    {"id": "bath", "at_seconds": 3, "text": "お風呂に入ってきます。"}
+  ]
+}

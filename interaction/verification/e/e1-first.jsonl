@@ -1,0 +1,4 @@
+{"time": "2026-12-12T07:13:39.045231+00:00", "event": "engine", "sample": "e1", "hwnd": 1249268, "schema": "pinyin_simp", "rime": "1.2.9", "service": "TranslationTextService", "bits": 32}
+{"time": "2026-12-12T07:14:00.962015+00:00", "event": "disarmed", "sample": "e1", "hwnd": 1249268, "reason": "uia_focused_control_not_edit_or_document"}
+{"time": "2026-12-12T07:14:35.945781+00:00", "event": "disarmed", "sample": "e1", "hwnd": 1249268, "reason": "uia_focused_control_not_edit_or_document"}
+{"time": "2026-12-12T07:15:07.491046+00:00", "event": "closed", "sample": "e1", "hwnd": 1249268}

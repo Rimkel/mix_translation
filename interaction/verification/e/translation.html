@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Mix 翻译暂存测试</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f2f6f8; color: #162d42; font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif }
+  main { max-width: 780px; margin: auto; padding: 16px }
+  header, .row, footer { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap }
+  h1 { font-size: 22px; margin: 0 auto 0 0 }
+  p { margin: 6px 0 10px }
+  code { color: #006d61; font-size: 14px; font-weight: bold }
+  article { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+  section { padding: 10px 12px; border: 1px solid #d9e3ea; background: white; border-radius: 12px }
+  section:last-child { grid-column: 1 / -1 }
+  section:focus-within { border-color: #037e70 }
+  .row { color: #53677a; font-size: 13px; margin-bottom: 8px }
+  .name { margin-right: auto; color: #162d42; font-size: 15px; font-weight: 600 }
+  .field { display: block; width: 100%; min-height: 42px; padding: 8px; border-radius: 6px; border: 1px solid #a7b9c7; color: #162d42; font: 16px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; overflow-wrap: anywhere }
+  .field:focus { outline: 2px solid #037e70; outline-offset: 1px }
+  output, .local { padding: 2px 8px; background: #edf2f7; border-radius: 6px; font-size: 13px }
+  output[data-state="match"], .local { color: #006354; background: #daf5ec }
+  output[data-state="different"], .warn { color: #a13211; background: #fff1de }
+  footer { font-size: 13px; color: #53677a; margin: 10px 0; font-variant-numeric: tabular-nums }
+  footer b { color: #162d42 }
+</style>
+<main>
+  <header><h1>Mix 翻译暂存测试</h1><span class="local">离线 · 不保存</span></header>
+  <p>点击空框，按 <code>Ctrl+F7</code> 开启，拼音选词后按 <code>Ctrl+F8</code> 预览。按 <code>Ctrl+F10</code> 确认或 <code>Esc</code> 取消。</p>
+  <article>
+    <section>
+      <div class="row">
+        <label class="name" for="first">输入框 A</label><span><b>0</b> 字符</span><output>空</output>
+      </div>
+      <input id="first" class="field" type="text" autocomplete="off" spellcheck="false">
+    </section>
+    <section>
+      <div class="row">
+        <label class="name" for="second">输入框 B</label><span><b>0</b> 字符</span><output>空</output>
+      </div>
+      <input id="second" class="field" type="text" autocomplete="off" spellcheck="false">
+    </section>
+    <section>
+      <div class="row">
+        <span class="name" id="rich-label">可编辑区域 · contenteditable</span><span><b>0</b> 字符</span><output>空</output>
+      </div>
+      <div id="rich" class="field" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="rich-label" spellcheck="false"></div>
+    </section>
+  </article>
+  <footer>
+    <span>composition 开始 / 更新 / 结束 <b id="compositionstart">0</b> / <b id="compositionupdate">0</b> / <b id="compositionend">0</b></span>
+    <span>beforeinput <b id="beforeinput">0</b></span><span>input <b id="input">0</b></span>
+    <span>Enter 按下 <b id="enter">0</b></span>
+  </footer>
+  <p>“一致”表示该框内容完全等于 <strong id="expected">Let's play together after dinner.</strong></p>
+  <p>切框测试时，在 A 预览后点击 B，再按确认键。两框都应为空。刷新页面重新计数。</p>
+</main>
+<script>
+  const expected = document.getElementById('expected').textContent;
+  const fields = document.querySelectorAll('.field');
+
+  function render() {
+    for (const field of fields) {
+      const text = field.isContentEditable ? field.innerText : field.value;
+      const section = field.closest('section');
+      section.querySelector('b').textContent = Array.from(text).length;
+      const status = section.querySelector('output');
+      const state = !text ? 'empty' : text === expected ? 'match' : 'different';
+      status.dataset.state = state;
+      status.textContent = { empty: '空', match: '一致', different: '不同' }[state];
+    }
+  }
+
+  function increment(id) {
+    const count = document.getElementById(id);
+    count.textContent = Number(count.textContent) + 1;
+    if (id === 'enter') count.classList.add('warn');
+  }
+
+  for (const type of ['compositionstart', 'compositionupdate', 'compositionend', 'beforeinput', 'input']) {
+    document.addEventListener(type, () => {
+      increment(type);
+      requestAnimationFrame(render);
+    }, true);
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter') increment('enter');
+  }, true);
+  window.addEventListener('pageshow', render);
+</script>
+</html>

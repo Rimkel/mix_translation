@@ -1,0 +1,1714 @@
+{
+  "provenance": "Synthetic project-owned B images plus deterministic noise/brightness/visual mark; no game or desktop content.",
+  "source": "../b/manifest.json",
+  "frames": [
+    {
+      "image": "frame_000.png",
+      "captured_at": "2026-10-31T16:00:00.000+08:00",
+      "sample_clock_ms": 0,
+      "case": "initial",
+      "messages": [
+        {
+          "logical_id": "b1",
+          "raw_text": "Alice: Watch the east gate.",
+          "bbox": [
+            36,
+            28,
+            416,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              416,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            300,
+            465,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              357,
+              331
+            ],
+            [
+              102,
+              342,
+              465,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            410,
+            388,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              388,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_001.png",
+      "captured_at": "2026-10-31T16:00:00.250+08:00",
+      "sample_clock_ms": 250,
+      "case": "unchanged",
+      "messages": [
+        {
+          "logical_id": "b1",
+          "raw_text": "Alice: Watch the east gate.",
+          "bbox": [
+            36,
+            28,
+            416,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              416,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            300,
+            465,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              357,
+              331
+            ],
+            [
+              102,
+              342,
+              465,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            410,
+            388,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              388,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_002.png",
+      "captured_at": "2026-10-31T16:00:00.500+08:00",
+      "sample_clock_ms": 500,
+      "case": "background_noise_below_threshold",
+      "messages": [
+        {
+          "logical_id": "b1",
+          "raw_text": "Alice: Watch the east gate.",
+          "bbox": [
+            36,
+            28,
+            416,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              416,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            300,
+            465,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              357,
+              331
+            ],
+            [
+              102,
+              342,
+              465,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            410,
+            388,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              388,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_003.png",
+      "captured_at": "2026-10-31T16:00:01.000+08:00",
+      "sample_clock_ms": 1000,
+      "case": "localized_6x6_visual_mark",
+      "messages": [
+        {
+          "logical_id": "b1",
+          "raw_text": "Alice: Watch the east gate.",
+          "bbox": [
+            36,
+            28,
+            416,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              416,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            300,
+            465,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              357,
+              331
+            ],
+            [
+              102,
+              342,
+              465,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            410,
+            388,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              388,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_004.png",
+      "captured_at": "2026-10-31T16:00:01.250+08:00",
+      "sample_clock_ms": 1250,
+      "case": "localized_mark_unchanged",
+      "messages": [
+        {
+          "logical_id": "b1",
+          "raw_text": "Alice: Watch the east gate.",
+          "bbox": [
+            36,
+            28,
+            416,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              416,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            300,
+            465,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              357,
+              331
+            ],
+            [
+              102,
+              342,
+              465,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            410,
+            388,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              388,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_005.png",
+      "captured_at": "2026-10-31T16:00:03.100+08:00",
+      "sample_clock_ms": 3100,
+      "case": "periodic_recheck_unchanged",
+      "messages": [
+        {
+          "logical_id": "b1",
+          "raw_text": "Alice: Watch the east gate.",
+          "bbox": [
+            36,
+            28,
+            416,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              416,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            300,
+            465,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              357,
+              331
+            ],
+            [
+              102,
+              342,
+              465,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            410,
+            388,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              388,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_006.png",
+      "captured_at": "2026-10-31T16:00:03.350+08:00",
+      "sample_clock_ms": 3350,
+      "case": "gradual_brightness_plus_4",
+      "messages": [
+        {
+          "logical_id": "b1",
+          "raw_text": "Alice: Watch the east gate.",
+          "bbox": [
+            36,
+            28,
+            416,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              416,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            300,
+            465,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              357,
+              331
+            ],
+            [
+              102,
+              342,
+              465,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            410,
+            388,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              388,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_007.png",
+      "captured_at": "2026-10-31T16:00:03.650+08:00",
+      "sample_clock_ms": 3650,
+      "case": "gradual_brightness_plus_8",
+      "messages": [
+        {
+          "logical_id": "b1",
+          "raw_text": "Alice: Watch the east gate.",
+          "bbox": [
+            36,
+            28,
+            416,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              416,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            300,
+            465,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              357,
+              331
+            ],
+            [
+              102,
+              342,
+              465,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            410,
+            388,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              388,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_008.png",
+      "captured_at": "2026-10-31T16:00:05.200+08:00",
+      "sample_clock_ms": 5200,
+      "case": "periodic_recheck_brightness_plus_12",
+      "messages": [
+        {
+          "logical_id": "b1",
+          "raw_text": "Alice: Watch the east gate.",
+          "bbox": [
+            36,
+            28,
+            416,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              416,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            300,
+            465,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              357,
+              331
+            ],
+            [
+              102,
+              342,
+              465,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            410,
+            388,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              388,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_009.png",
+      "captured_at": "2026-10-31T16:00:05.500+08:00",
+      "sample_clock_ms": 5500,
+      "case": "scroll_and_append_third_ok",
+      "messages": [
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            28,
+            262,
+            57
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              262,
+              57
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            96,
+            80,
+            119
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              80,
+              119
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            232,
+            465,
+            305
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              357,
+              263
+            ],
+            [
+              102,
+              274,
+              465,
+              305
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            342,
+            388,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              342,
+              388,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b7",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            410,
+            80,
+            433
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              80,
+              433
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_010.png",
+      "captured_at": "2026-10-31T16:00:05.750+08:00",
+      "sample_clock_ms": 5750,
+      "case": "scrolled_unchanged",
+      "messages": [
+        {
+          "logical_id": "b2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            28,
+            262,
+            57
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              262,
+              57
+            ]
+          ]
+        },
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            96,
+            80,
+            119
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              80,
+              119
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            232,
+            465,
+            305
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              357,
+              263
+            ],
+            [
+              102,
+              274,
+              465,
+              305
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            342,
+            388,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              342,
+              388,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b7",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            410,
+            80,
+            433
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              80,
+              433
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_011.png",
+      "captured_at": "2026-10-31T16:00:06.000+08:00",
+      "sample_clock_ms": 6000,
+      "case": "scroll_and_append_gate_1",
+      "messages": [
+        {
+          "logical_id": "b3",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            28,
+            80,
+            51
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              80,
+              51
+            ]
+          ]
+        },
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            96,
+            80,
+            119
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              80,
+              119
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            164,
+            465,
+            237
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              357,
+              195
+            ],
+            [
+              102,
+              206,
+              465,
+              237
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            274,
+            388,
+            305
+          ],
+          "line_boxes": [
+            [
+              36,
+              274,
+              388,
+              305
+            ]
+          ]
+        },
+        {
+          "logical_id": "b7",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            342,
+            80,
+            365
+          ],
+          "line_boxes": [
+            [
+              36,
+              342,
+              80,
+              365
+            ]
+          ]
+        },
+        {
+          "logical_id": "b8",
+          "raw_text": "Alice: Meet at gate 1",
+          "bbox": [
+            36,
+            410,
+            332,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              332,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_012.png",
+      "captured_at": "2026-10-31T16:00:06.500+08:00",
+      "sample_clock_ms": 6500,
+      "case": "scroll_and_append_distinct_gate_2",
+      "messages": [
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            28,
+            80,
+            51
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              80,
+              51
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            96,
+            465,
+            169
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              357,
+              127
+            ],
+            [
+              102,
+              138,
+              465,
+              169
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            206,
+            388,
+            237
+          ],
+          "line_boxes": [
+            [
+              36,
+              206,
+              388,
+              237
+            ]
+          ]
+        },
+        {
+          "logical_id": "b7",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            274,
+            80,
+            297
+          ],
+          "line_boxes": [
+            [
+              36,
+              274,
+              80,
+              297
+            ]
+          ]
+        },
+        {
+          "logical_id": "b8",
+          "raw_text": "Alice: Meet at gate 1",
+          "bbox": [
+            36,
+            342,
+            332,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              342,
+              332,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b9",
+          "raw_text": "Alice: Meet at gate 2",
+          "bbox": [
+            36,
+            410,
+            332,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              332,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_013.png",
+      "captured_at": "2026-10-31T16:00:08.600+08:00",
+      "sample_clock_ms": 8600,
+      "case": "periodic_recheck_final",
+      "messages": [
+        {
+          "logical_id": "b4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            28,
+            80,
+            51
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              80,
+              51
+            ]
+          ]
+        },
+        {
+          "logical_id": "b5",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            96,
+            465,
+            169
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              357,
+              127
+            ],
+            [
+              102,
+              138,
+              465,
+              169
+            ]
+          ]
+        },
+        {
+          "logical_id": "b6",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            206,
+            388,
+            237
+          ],
+          "line_boxes": [
+            [
+              36,
+              206,
+              388,
+              237
+            ]
+          ]
+        },
+        {
+          "logical_id": "b7",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            274,
+            80,
+            297
+          ],
+          "line_boxes": [
+            [
+              36,
+              274,
+              80,
+              297
+            ]
+          ]
+        },
+        {
+          "logical_id": "b8",
+          "raw_text": "Alice: Meet at gate 1",
+          "bbox": [
+            36,
+            342,
+            332,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              342,
+              332,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "b9",
+          "raw_text": "Alice: Meet at gate 2",
+          "bbox": [
+            36,
+            410,
+            332,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              332,
+              441
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

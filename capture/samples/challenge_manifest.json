@@ -1,0 +1,124 @@
+{
+  "frames": [
+    {
+      "image": "challenge_small_text.png",
+      "captured_at": "2026-10-31T10:02:00+08:00",
+      "messages": [
+        {
+          "logical_id": "m1",
+          "raw_text": "Alice: Meet at the north gate.",
+          "bbox": [
+            36,
+            28,
+            287,
+            46
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              287,
+              46
+            ]
+          ]
+        },
+        {
+          "logical_id": "m2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            171,
+            114
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              171,
+              114
+            ]
+          ]
+        },
+        {
+          "logical_id": "m3",
+          "raw_text": "Yuki: こんにちは",
+          "bbox": [
+            36,
+            164,
+            177,
+            180
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              177,
+              180
+            ]
+          ]
+        },
+        {
+          "logical_id": "m4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            63,
+            246
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              63,
+              246
+            ]
+          ]
+        },
+        {
+          "logical_id": "m5",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            300,
+            63,
+            314
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              63,
+              314
+            ]
+          ]
+        },
+        {
+          "logical_id": "m6",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            368,
+            319,
+            414
+          ],
+          "line_boxes": [
+            [
+              36,
+              368,
+              230,
+              386
+            ],
+            [
+              102,
+              396,
+              319,
+              414
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

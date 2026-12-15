@@ -1,0 +1,16 @@
+{
+  "path": "E:\\mix_translation\\capture\\samples\\simulator\\background.mp4",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "frames": 300,
+  "duration_seconds": 10.0,
+  "codec": "mp4v",
+  "bytes": 1178073,
+  "sha256": "ab3a19f73b8317b0fa42a698b7c4221564dc6d34cf96562b7104d8a86a76ab1a",
+  "generation_seconds": 1.6454029999986233,
+  "source": "Project-authored procedural color field and distant silhouettes; no external media.",
+  "generator": "capture/tools/generate_simulator_background.py",
+  "loop": "Analytic period; render_frame(count) equals render_frame(0). Last encoded frame precedes first by 1/fps seconds.",
+  "audio": false
+}

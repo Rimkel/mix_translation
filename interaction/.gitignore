@@ -1,0 +1,10 @@
+.venv/
+.ime-runtime/
+.tmp/
+__pycache__/
+.pytest_cache/
+.test-tmp/
+pytest-cache-files-*/
+*.egg-info/
+logs/
+verification/*.png

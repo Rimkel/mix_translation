@@ -1,0 +1,369 @@
+{
+  "provenance": "Synthetic text drawn locally with Pillow; not game screenshots.",
+  "fonts": {
+    "default": "msyh.ttc",
+    "japanese": "meiryo.ttc"
+  },
+  "frames": [
+    {
+      "image": "frame_001.png",
+      "captured_at": "2026-10-31T10:00:00+08:00",
+      "messages": [
+        {
+          "logical_id": "m1",
+          "raw_text": "Alice: Meet at the north gate.",
+          "bbox": [
+            36,
+            28,
+            453,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              453,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "m2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "m3",
+          "raw_text": "Yuki: こんにちは",
+          "bbox": [
+            36,
+            164,
+            272,
+            190
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              272,
+              190
+            ]
+          ]
+        },
+        {
+          "logical_id": "m4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "m5",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            300,
+            80,
+            323
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              80,
+              323
+            ]
+          ]
+        },
+        {
+          "logical_id": "m6",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            368,
+            465,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              368,
+              357,
+              399
+            ],
+            [
+              102,
+              410,
+              465,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_002.png",
+      "captured_at": "2026-10-31T10:00:01+08:00",
+      "messages": [
+        {
+          "logical_id": "m1",
+          "raw_text": "Alice: Meet at the north gate.",
+          "bbox": [
+            36,
+            28,
+            453,
+            59
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              453,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "m2",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            36,
+            96,
+            262,
+            125
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              262,
+              125
+            ]
+          ]
+        },
+        {
+          "logical_id": "m3",
+          "raw_text": "Yuki: こんにちは",
+          "bbox": [
+            36,
+            164,
+            272,
+            190
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              272,
+              190
+            ]
+          ]
+        },
+        {
+          "logical_id": "m4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            232,
+            80,
+            255
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              80,
+              255
+            ]
+          ]
+        },
+        {
+          "logical_id": "m5",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            300,
+            80,
+            323
+          ],
+          "line_boxes": [
+            [
+              36,
+              300,
+              80,
+              323
+            ]
+          ]
+        },
+        {
+          "logical_id": "m6",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            368,
+            465,
+            441
+          ],
+          "line_boxes": [
+            [
+              36,
+              368,
+              357,
+              399
+            ],
+            [
+              102,
+              410,
+              465,
+              441
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_003.png",
+      "captured_at": "2026-10-31T10:00:02+08:00",
+      "messages": [
+        {
+          "logical_id": "m3",
+          "raw_text": "Yuki: こんにちは",
+          "bbox": [
+            36,
+            28,
+            272,
+            54
+          ],
+          "line_boxes": [
+            [
+              36,
+              28,
+              272,
+              54
+            ]
+          ]
+        },
+        {
+          "logical_id": "m4",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            96,
+            80,
+            119
+          ],
+          "line_boxes": [
+            [
+              36,
+              96,
+              80,
+              119
+            ]
+          ]
+        },
+        {
+          "logical_id": "m5",
+          "raw_text": "OK",
+          "bbox": [
+            36,
+            164,
+            80,
+            187
+          ],
+          "line_boxes": [
+            [
+              36,
+              164,
+              80,
+              187
+            ]
+          ]
+        },
+        {
+          "logical_id": "m6",
+          "raw_text": "Rin: Bring the blue key\nand wait at the east gate.",
+          "bbox": [
+            36,
+            232,
+            465,
+            305
+          ],
+          "line_boxes": [
+            [
+              36,
+              232,
+              357,
+              263
+            ],
+            [
+              102,
+              274,
+              465,
+              305
+            ]
+          ]
+        },
+        {
+          "logical_id": "m7",
+          "raw_text": "Bo: Ready when you are.",
+          "bbox": [
+            36,
+            342,
+            388,
+            373
+          ],
+          "line_boxes": [
+            [
+              36,
+              342,
+              388,
+              373
+            ]
+          ]
+        },
+        {
+          "logical_id": "m8",
+          "raw_text": "小明: 出发吧",
+          "bbox": [
+            36,
+            410,
+            202,
+            438
+          ],
+          "line_boxes": [
+            [
+              36,
+              410,
+              202,
+              438
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

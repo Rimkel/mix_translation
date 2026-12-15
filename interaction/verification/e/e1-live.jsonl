@@ -1,0 +1,6 @@
+{"time": "2026-12-12T07:15:47.530727+00:00", "event": "engine", "sample": "e1", "hwnd": 1249268, "schema": "pinyin_simp", "rime": "1.2.9", "service": "TranslationTextService", "bits": 32}
+{"time": "2026-12-12T07:16:42.511493+00:00", "event": "bound", "sample": "e1", "hwnd": 1249268, "pid": 53344, "control": 1904728, "runtime_id": [42, 1904728], "path": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\\Notepad\\Notepad.exe", "document": ""}
+{"time": "2026-12-12T07:17:09.510207+00:00", "event": "step", "sample": "e1", "hwnd": 1249268, "action": "choose", "candidates": ["你好", "你", "拟", "尼", "呢"], "mode": false, "draft": "", "preview": null, "version": 0, "commit": "你好", "document": ""}
+{"time": "2026-12-12T07:17:09.555734+00:00", "event": "verified", "sample": "e1", "hwnd": 1249268, "document": "你好", "method": "UIA.ValuePattern.SetValue"}
+{"time": "2026-12-12T07:17:19.605324+00:00", "event": "disarmed", "sample": "e1", "hwnd": 1249268, "reason": "activity_monitor_lost"}
+{"time": "2026-12-12T07:17:20.071174+00:00", "event": "closed", "sample": "e1", "hwnd": 1249268}

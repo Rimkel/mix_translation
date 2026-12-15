@@ -1,0 +1,439 @@
+{
+  "provenance": "Project-authored synthetic PNGs drawn locally with Pillow; not game screenshots.",
+  "fonts": {
+    "zh": "msyh.ttc",
+    "ja": "meiryo.ttc",
+    "ko": "malgun.ttf",
+    "ru": "arial.ttf",
+    "en": "arial.ttf"
+  },
+  "font_size_px": 36,
+  "frames": [
+    {
+      "image": "frame_000.png",
+      "captured_at": "2026-11-01T10:00:00+08:00",
+      "case": "initial",
+      "messages": [
+        {
+          "logical_id": "ml1",
+          "language": "zh",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            40,
+            28,
+            312,
+            64
+          ],
+          "line_boxes": [
+            [
+              40,
+              28,
+              312,
+              64
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml2",
+          "language": "en",
+          "raw_text": "Alice: Meet at the north gate.",
+          "bbox": [
+            39,
+            100,
+            500,
+            133
+          ],
+          "line_boxes": [
+            [
+              39,
+              100,
+              500,
+              133
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml3",
+          "language": "ja",
+          "raw_text": "Yuki: こんにちは",
+          "bbox": [
+            40,
+            172,
+            321,
+            203
+          ],
+          "line_boxes": [
+            [
+              40,
+              172,
+              321,
+              203
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml4",
+          "language": "ko",
+          "raw_text": "Min: 안녕하세요",
+          "bbox": [
+            40,
+            244,
+            304,
+            278
+          ],
+          "line_boxes": [
+            [
+              40,
+              244,
+              304,
+              278
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml5",
+          "language": "ru",
+          "raw_text": "Ivan: Привет всем",
+          "bbox": [
+            40,
+            316,
+            341,
+            349
+          ],
+          "line_boxes": [
+            [
+              40,
+              316,
+              341,
+              349
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml6",
+          "language": "en",
+          "raw_text": "OK",
+          "bbox": [
+            40,
+            388,
+            92,
+            414
+          ],
+          "line_boxes": [
+            [
+              40,
+              388,
+              92,
+              414
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml7",
+          "language": "en",
+          "raw_text": "OK",
+          "bbox": [
+            40,
+            460,
+            92,
+            486
+          ],
+          "line_boxes": [
+            [
+              40,
+              460,
+              92,
+              486
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_001.png",
+      "captured_at": "2026-11-01T10:00:01+08:00",
+      "case": "unchanged",
+      "messages": [
+        {
+          "logical_id": "ml1",
+          "language": "zh",
+          "raw_text": "小明: 我准备好了",
+          "bbox": [
+            40,
+            28,
+            312,
+            64
+          ],
+          "line_boxes": [
+            [
+              40,
+              28,
+              312,
+              64
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml2",
+          "language": "en",
+          "raw_text": "Alice: Meet at the north gate.",
+          "bbox": [
+            39,
+            100,
+            500,
+            133
+          ],
+          "line_boxes": [
+            [
+              39,
+              100,
+              500,
+              133
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml3",
+          "language": "ja",
+          "raw_text": "Yuki: こんにちは",
+          "bbox": [
+            40,
+            172,
+            321,
+            203
+          ],
+          "line_boxes": [
+            [
+              40,
+              172,
+              321,
+              203
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml4",
+          "language": "ko",
+          "raw_text": "Min: 안녕하세요",
+          "bbox": [
+            40,
+            244,
+            304,
+            278
+          ],
+          "line_boxes": [
+            [
+              40,
+              244,
+              304,
+              278
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml5",
+          "language": "ru",
+          "raw_text": "Ivan: Привет всем",
+          "bbox": [
+            40,
+            316,
+            341,
+            349
+          ],
+          "line_boxes": [
+            [
+              40,
+              316,
+              341,
+              349
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml6",
+          "language": "en",
+          "raw_text": "OK",
+          "bbox": [
+            40,
+            388,
+            92,
+            414
+          ],
+          "line_boxes": [
+            [
+              40,
+              388,
+              92,
+              414
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml7",
+          "language": "en",
+          "raw_text": "OK",
+          "bbox": [
+            40,
+            460,
+            92,
+            486
+          ],
+          "line_boxes": [
+            [
+              40,
+              460,
+              92,
+              486
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "image": "frame_002.png",
+      "captured_at": "2026-11-01T10:00:02+08:00",
+      "case": "scroll_and_append",
+      "messages": [
+        {
+          "logical_id": "ml3",
+          "language": "ja",
+          "raw_text": "Yuki: こんにちは",
+          "bbox": [
+            40,
+            28,
+            321,
+            59
+          ],
+          "line_boxes": [
+            [
+              40,
+              28,
+              321,
+              59
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml4",
+          "language": "ko",
+          "raw_text": "Min: 안녕하세요",
+          "bbox": [
+            40,
+            100,
+            304,
+            134
+          ],
+          "line_boxes": [
+            [
+              40,
+              100,
+              304,
+              134
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml5",
+          "language": "ru",
+          "raw_text": "Ivan: Привет всем",
+          "bbox": [
+            40,
+            172,
+            341,
+            205
+          ],
+          "line_boxes": [
+            [
+              40,
+              172,
+              341,
+              205
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml6",
+          "language": "en",
+          "raw_text": "OK",
+          "bbox": [
+            40,
+            244,
+            92,
+            270
+          ],
+          "line_boxes": [
+            [
+              40,
+              244,
+              92,
+              270
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml7",
+          "language": "en",
+          "raw_text": "OK",
+          "bbox": [
+            40,
+            316,
+            92,
+            342
+          ],
+          "line_boxes": [
+            [
+              40,
+              316,
+              92,
+              342
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml8",
+          "language": "ko",
+          "raw_text": "Min: 파란 열쇠를 가져오세요\n동쪽 문에서 기다리세요",
+          "bbox": [
+            40,
+            388,
+            510,
+            470
+          ],
+          "line_boxes": [
+            [
+              40,
+              388,
+              510,
+              422
+            ],
+            [
+              120,
+              436,
+              506,
+              470
+            ]
+          ]
+        },
+        {
+          "logical_id": "ml9",
+          "language": "ru",
+          "raw_text": "Ivan: Я готов",
+          "bbox": [
+            40,
+            532,
+            252,
+            558
+          ],
+          "line_boxes": [
+            [
+              40,
+              532,
+              252,
+              558
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

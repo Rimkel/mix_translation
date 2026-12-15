@@ -1,0 +1,81 @@
+{
+  "at": "2026-12-12T19:12:59.127704+00:00",
+  "files_verified": 155,
+  "before": {
+    "tip": "0804:{35F67E9D-A54D-4177-9697-8B0AB71A9E04}{7DE9EAF7-E317-4D6D-933E-54485B7441D4}",
+    "registered": true,
+    "enumerated": true,
+    "enabled": true,
+    "machine_enabled": true,
+    "user_enabled": true,
+    "active": true,
+    "keyboard": true,
+    "categories": [
+      "{046B8C80-1647-40F7-9B21-B93B81AABC1B}",
+      "{13A016DF-560B-46CD-947A-4C3AF1E0E35D}",
+      "{25504FB4-7BAB-4BC1-9C69-CF81890F0EF5}",
+      "{34745C63-B2F0-4784-8B67-5E12C8701A31}",
+      "{49D2F9CF-1F5E-11D7-A6D3-00065B84435C}",
+      "{CCF05DD7-4A87-11D7-A6E2-00065B84435C}"
+    ],
+    "foreign_profiles": [],
+    "com": {
+      "x64": "C:\\Program Files\\MixTranslationIME\\x64\\PIMETextService.dll",
+      "x86": "C:\\Program Files\\MixTranslationIME\\x86\\PIMETextService.dll"
+    },
+    "startup": true,
+    "pipe": true,
+    "owned": true
+  },
+  "x64": {
+    "arch": "x64",
+    "dll": "C:\\Program Files\\MixTranslationIME\\x64\\PIMETextService.dll",
+    "sha256": "1265B4F76268EBA82E4839FB8E9621F0F6103D9413F19E2C01E68AFB2EE394B5",
+    "authenticode": true,
+    "com_registered": true,
+    "factory": true,
+    "text_input_processor": true,
+    "activated": false
+  },
+  "x86": {
+    "arch": "x86",
+    "dll": "C:\\Program Files\\MixTranslationIME\\x86\\PIMETextService.dll",
+    "sha256": "0C90EDBBE97736523A95D5BA9BA4745E487BEB9673A4ADA90AF8E0CB31A7B1AF",
+    "authenticode": true,
+    "com_registered": true,
+    "factory": true,
+    "text_input_processor": true,
+    "activated": false
+  },
+  "launcher_handshake": true,
+  "local_process": {
+    "activate_hr": 0,
+    "active_query_hr": 0,
+    "language": 2052,
+    "active_matches": true,
+    "flags": 3,
+    "loaded_before": true,
+    "loaded_after": true,
+    "foreground_hr": 0,
+    "keyboard_matches": true
+  },
+  "fresh_process": {
+    "tip": "0804:{35F67E9D-A54D-4177-9697-8B0AB71A9E04}{7DE9EAF7-E317-4D6D-933E-54485B7441D4}",
+    "registered": true,
+    "enumerated": true,
+    "enabled": true,
+    "machine_enabled": true,
+    "user_enabled": true,
+    "active": true,
+    "keyboard": true,
+    "categories": [
+      "{046B8C80-1647-40F7-9B21-B93B81AABC1B}",
+      "{13A016DF-560B-46CD-947A-4C3AF1E0E35D}",
+      "{25504FB4-7BAB-4BC1-9C69-CF81890F0EF5}",
+      "{34745C63-B2F0-4784-8B67-5E12C8701A31}",
+      "{49D2F9CF-1F5E-11D7-A6D3-00065B84435C}",
+      "{CCF05DD7-4A87-11D7-A6E2-00065B84435C}"
+    ],
+    "foreign_profiles": []
+  }
+}

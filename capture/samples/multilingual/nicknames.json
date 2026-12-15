@@ -1,0 +1,131 @@
+{
+  "provenance": "Project-authored synthetic text drawn locally with Pillow; not a screenshot.",
+  "fonts": {
+    "ko": "malgun.ttf",
+    "ru": "arial.ttf"
+  },
+  "font_size_px": 36,
+  "frames": [
+    {
+      "image": "nicknames.png",
+      "captured_at": "2026-11-01T10:01:00+08:00",
+      "case": "short_replies_and_native_script_nicknames",
+      "messages": [
+        {
+          "logical_id": "nickname1",
+          "language": "ko",
+          "raw_text": "Min: 네",
+          "bbox": [
+            30,
+            20,
+            150,
+            54
+          ],
+          "line_boxes": [
+            [
+              30,
+              20,
+              150,
+              54
+            ]
+          ]
+        },
+        {
+          "logical_id": "nickname2",
+          "language": "ko",
+          "raw_text": "Min: 예",
+          "bbox": [
+            30,
+            80,
+            150,
+            114
+          ],
+          "line_boxes": [
+            [
+              30,
+              80,
+              150,
+              114
+            ]
+          ]
+        },
+        {
+          "logical_id": "nickname3",
+          "language": "ru",
+          "raw_text": "Ivan: Да",
+          "bbox": [
+            30,
+            140,
+            162,
+            172
+          ],
+          "line_boxes": [
+            [
+              30,
+              140,
+              162,
+              172
+            ]
+          ]
+        },
+        {
+          "logical_id": "nickname4",
+          "language": "ru",
+          "raw_text": "Ivan: Нет",
+          "bbox": [
+            30,
+            200,
+            180,
+            226
+          ],
+          "line_boxes": [
+            [
+              30,
+              200,
+              180,
+              226
+            ]
+          ]
+        },
+        {
+          "logical_id": "nickname5",
+          "language": "ko",
+          "raw_text": "민수: 안녕하세요",
+          "bbox": [
+            30,
+            260,
+            303,
+            294
+          ],
+          "line_boxes": [
+            [
+              30,
+              260,
+              303,
+              294
+            ]
+          ]
+        },
+        {
+          "logical_id": "nickname6",
+          "language": "ru",
+          "raw_text": "Иван: Привет",
+          "bbox": [
+            30,
+            320,
+            256,
+            353
+          ],
+          "line_boxes": [
+            [
+              30,
+              320,
+              256,
+              353
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

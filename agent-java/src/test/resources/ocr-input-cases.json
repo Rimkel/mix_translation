@@ -1,0 +1,82 @@
+{
+  "version": "1.0",
+  "purpose": "Fixed developer-designed OCR noise and expected processing before implementation evaluation. Deterministic text assertions only; no model authors or grades outputs. Preserve original observation text and author/channel hints. These cases do not estimate OCR recognition accuracy.",
+  "cases": [
+    {
+      "id": "already-clean",
+      "text": "Do not attack. I need 2 healing potions.",
+      "expected_text": "Do not attack. I need 2 healing potions.",
+      "expected_status": "ready"
+    },
+    {
+      "id": "width-and-horizontal-spaces",
+      "text": "  Ｄｏｎ＇ｔ\t  ａｔｔａｃｋ！ \r\n  Ｎｅｅｄ　２　ｈｅａｌｉｎｇ　ｐｏｔｉｏｎｓ．  ",
+      "expected_text": "Don't attack!\nNeed 2 healing potions.",
+      "expected_status": "ready"
+    },
+    {
+      "id": "latin-nfc",
+      "text": "Café is ready.",
+      "expected_text": "Café is ready.",
+      "expected_status": "ready"
+    },
+    {
+      "id": "korean-nfc",
+      "text": "회복 물약",
+      "expected_text": "회복 물약",
+      "expected_status": "ready"
+    },
+    {
+      "id": "line-boundaries",
+      "text": "  Wait here.\r\n\r\n  Do not attack.\rNeed 2 potions.  ",
+      "expected_text": "Wait here.\n\nDo not attack.\nNeed 2 potions.",
+      "expected_status": "ready"
+    },
+    {
+      "id": "lookalikes-not-corrected",
+      "text": "  O0 l1 I1  \n  Do not attack: 0 potions. ",
+      "expected_text": "O0 l1 I1\nDo not attack: 0 potions.",
+      "expected_status": "ready"
+    },
+    {
+      "id": "halfwidth-kana-not-nfkc",
+      "text": "ﾎﾟｰｼｮﾝが2個必要です。",
+      "expected_text": "ﾎﾟｰｼｮﾝが2個必要です。",
+      "expected_status": "ready"
+    },
+    {
+      "id": "negative-zero-preserved",
+      "text": "Ｄｏｎ＇ｔ　ａｔｔａｃｋ．　０　ｐｏｔｉｏｎｓ．",
+      "expected_text": "Don't attack. 0 potions.",
+      "expected_status": "ready"
+    },
+    {
+      "id": "replacement-character",
+      "text": "Need � potions.",
+      "expected_text": null,
+      "expected_status": "failed",
+      "expected_error": "OCR_UNREADABLE_TEXT"
+    },
+    {
+      "id": "embedded-c0",
+      "text": "Do not\u0000 attack.",
+      "expected_text": null,
+      "expected_status": "failed",
+      "expected_error": "OCR_UNREADABLE_TEXT"
+    },
+    {
+      "id": "orphan-surrogate",
+      "text": "Need \ud800 potions.",
+      "expected_text": null,
+      "expected_status": "failed",
+      "expected_error": "OCR_UNREADABLE_TEXT"
+    },
+    {
+      "id": "only-whitespace",
+      "text": " \t\r\n　 ",
+      "expected_text": null,
+      "expected_status": "failed",
+      "expected_error": "OCR_EMPTY_TEXT"
+    }
+  ]
+}

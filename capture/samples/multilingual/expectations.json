@@ -1,0 +1,19 @@
+{
+  "unique_message_count": 9,
+  "fixture_events_per_frame": [
+    7,
+    0,
+    2
+  ],
+  "same_text_distinct_logical_ids": [
+    "ml6",
+    "ml7"
+  ],
+  "multiline_logical_id": "ml8",
+  "scroll_dy_px": [
+    0,
+    0,
+    -144
+  ],
+  "note": "Fixture expectations describe geometry/tracking, not measured OCR accuracy."
+}

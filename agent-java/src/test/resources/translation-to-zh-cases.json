@@ -1,0 +1,12 @@
+{
+  "version": "1.0",
+  "purpose": "Six fixed functional smoke cases for English, Japanese and Korean to Simplified Chinese; predefined meaning checks, no model grader. Not a general translation-quality benchmark.",
+  "cases": [
+    {"id":"en-return","source_language":"en","text":"I'll be back in five minutes. Please wait for me.","meaning":"五分钟后回来，请等我。","expected_patterns":["(?:5|五)\\s*分钟","回来|返回","等"]},
+    {"id":"ja-return","source_language":"ja","text":"5分後に戻ります。待っていてください。","meaning":"五分钟后回来，请等我。","expected_patterns":["(?:5|五)\\s*分钟","回来|返回","等"]},
+    {"id":"ko-return","source_language":"ko","text":"5분 후에 돌아올게요. 기다려 주세요.","meaning":"五分钟后回来，请等我。","expected_patterns":["(?:5|五)\\s*分钟","回来|返回","等"]},
+    {"id":"en-potions","source_language":"en","text":"Don't attack yet. I need two healing potions.","meaning":"先不要攻击，我需要两份治疗药水。","expected_patterns":["(?:不要|别|勿|先不|暂时不|不能|还不).*(?:攻击|进攻|动手)","(?:2|两|二)","(?:治疗|恢复|回复|回血|补血|生命|血量)","药|血瓶"]},
+    {"id":"ja-potions","source_language":"ja","text":"まだ攻撃しないで。回復ポーションが2個必要です。","meaning":"先不要攻击，我需要两份恢复药水。","expected_patterns":["(?:不要|别|勿|先不|暂时不|不能|还不).*(?:攻击|进攻|动手)","(?:2|两|二)","(?:治疗|恢复|回复|回血|补血|生命|血量)","药|血瓶"]},
+    {"id":"ko-potions","source_language":"ko","text":"아직 공격하지 마세요. 회복 물약이 두 개 필요해요.","meaning":"先不要攻击，我需要两份恢复药水。","expected_patterns":["(?:不要|别|勿|先不|暂时不|不能|还不).*(?:攻击|进攻|动手)","(?:2|两|二)","(?:治疗|恢复|回复|回血|补血|生命|血量)","药|血瓶"]}
+  ]
+}

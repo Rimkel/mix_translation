@@ -1,0 +1,77 @@
+{
+  "version": "1.0",
+  "terms": [
+    {
+      "id": "healing_potion",
+      "languages": {
+        "zh-CN": {"canonical": "治疗药水", "forms": ["治疗药水", "生命药水", "回血药水"]},
+        "en": {"canonical": "healing potion", "forms": ["healing potion", "healing potions", "health potion", "health potions"]},
+        "ja": {"canonical": "回復ポーション", "forms": ["回復ポーション", "体力回復薬"]},
+        "ko": {"canonical": "회복 물약", "forms": ["회복 물약", "체력 물약"]}
+      }
+    },
+    {
+      "id": "mana_potion",
+      "languages": {
+        "zh-CN": {"canonical": "法力药水", "forms": ["法力药水", "魔力药水", "回蓝药水"]},
+        "en": {"canonical": "mana potion", "forms": ["mana potion", "mana potions"]},
+        "ja": {"canonical": "マナポーション", "forms": ["マナポーション", "魔力回復薬"]},
+        "ko": {"canonical": "마나 물약", "forms": ["마나 물약", "마력 물약"]}
+      }
+    },
+    {
+      "id": "cooldown",
+      "languages": {
+        "zh-CN": {"canonical": "冷却时间", "forms": ["冷却时间", "技能冷却"]},
+        "en": {"canonical": "cooldown", "forms": ["cooldown", "cooldowns", "cool down time"]},
+        "ja": {"canonical": "クールダウン", "forms": ["クールダウン", "リキャスト時間"]},
+        "ko": {"canonical": "재사용 대기시간", "forms": ["재사용 대기시간", "쿨타임"]}
+      }
+    },
+    {
+      "id": "respawn",
+      "languages": {
+        "zh-CN": {"canonical": "重生", "forms": ["重生"]},
+        "en": {"canonical": "respawn", "forms": ["respawn", "respawns", "respawning", "respawned"]},
+        "ja": {"canonical": "リスポーン", "forms": ["リスポーン"]},
+        "ko": {"canonical": "리스폰", "forms": ["리스폰"]}
+      }
+    },
+    {
+      "id": "revive",
+      "languages": {
+        "zh-CN": {"canonical": "救起", "forms": ["救起", "拉起队友", "扶起队友"]},
+        "en": {"canonical": "revive", "forms": ["revive", "revives", "reviving", "revived"]},
+        "ja": {"canonical": "蘇生", "forms": ["蘇生"]},
+        "ko": {"canonical": "소생", "forms": ["소생"]}
+      }
+    },
+    {
+      "id": "shield",
+      "languages": {
+        "zh-CN": {"canonical": "护盾", "forms": ["护盾"]},
+        "en": {"canonical": "shield", "forms": ["shield", "shields"]},
+        "ja": {"canonical": "シールド", "forms": ["シールド"]},
+        "ko": {"canonical": "보호막", "forms": ["보호막", "실드"]}
+      }
+    },
+    {
+      "id": "ammunition",
+      "languages": {
+        "zh-CN": {"canonical": "弹药", "forms": ["弹药", "子弹"]},
+        "en": {"canonical": "ammunition", "forms": ["ammunition", "ammo"]},
+        "ja": {"canonical": "弾薬", "forms": ["弾薬", "弾丸"]},
+        "ko": {"canonical": "탄약", "forms": ["탄약", "총알"]}
+      }
+    },
+    {
+      "id": "boss",
+      "languages": {
+        "zh-CN": {"canonical": "首领", "forms": ["首领", "头目"]},
+        "en": {"canonical": "boss", "forms": ["boss", "bosses"]},
+        "ja": {"canonical": "ボス", "forms": ["ボス"]},
+        "ko": {"canonical": "보스", "forms": ["보스"]}
+      }
+    }
+  ]
+}

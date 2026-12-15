@@ -1,0 +1,11 @@
+{
+  "original_trace": "capture/output/20261103-190644-trace.jsonl",
+  "original_trace_sha256": "e718ed87c0559357cfa30f01d5372579e7de69c1cfdbf1e54633af5fa0660d2e",
+  "frames": 39,
+  "pixel_frames_available": false,
+  "new_ocr_inference": false,
+  "content": "Previously recorded real CPU OCR of the project-authored simulator, plus startup screen text; not ideal OCR boxes.",
+  "removed": "Old derived observations/tracking, desktop placement, output device name and unrelated diagnostics. Original boxes/candidates/scores/timestamps unchanged.",
+  "known_external_observation": "65秒后自",
+  "expected_fixture_messages": 20
+}

@@ -1,0 +1,137 @@
+{
+  "provenance": "Project-authored synthetic text, reproduced from an in-memory OCR review; not a game screenshot.",
+  "generator": "capture/tools/generate_short_replies_sample.py",
+  "canvas": {
+    "width": 750,
+    "height": 300,
+    "background_rgb": [
+      24,
+      24,
+      24
+    ],
+    "foreground_rgb": [
+      240,
+      240,
+      240
+    ],
+    "font_size_px": 36,
+    "row_spacing_px": 68,
+    "pillow_anchor": "default"
+  },
+  "fonts": {
+    "ru": {
+      "name": "arial.ttf",
+      "sha256": "baa251526d6862712a58e613ef451d8a2b60482142ec6aab1d47fb8e23e21a7c"
+    },
+    "ko": {
+      "name": "malgun.ttf",
+      "sha256": "0086c19e81d293a542e7d75564c645fb58070cc850aefebf8fa1c397858e510c"
+    }
+  },
+  "note": "These are literal ground-truth texts. In particular, Russian Нет is not Latin HeT. Short glyphs may remain inexact; do not treat this challenge as all-passing accuracy evidence.",
+  "frames": [
+    {
+      "image": "short-replies.png",
+      "captured_at": "2026-11-01T10:05:00+08:00",
+      "case": "short_native_scripts_and_latin_lookalikes",
+      "messages": [
+        {
+          "logical_id": "short-ru-ya",
+          "language": "ru",
+          "raw_text": "Я",
+          "bbox": [
+            30,
+            22,
+            56,
+            48
+          ],
+          "line_boxes": [
+            [
+              30,
+              22,
+              56,
+              48
+            ]
+          ],
+          "draw_origin": [
+            30,
+            15
+          ],
+          "font": "arial.ttf"
+        },
+        {
+          "logical_id": "short-ru-net",
+          "language": "ru",
+          "raw_text": "Нет",
+          "bbox": [
+            30,
+            90,
+            92,
+            116
+          ],
+          "line_boxes": [
+            [
+              30,
+              90,
+              92,
+              116
+            ]
+          ],
+          "draw_origin": [
+            30,
+            83
+          ],
+          "font": "arial.ttf"
+        },
+        {
+          "logical_id": "short-ru-privet",
+          "language": "ru",
+          "raw_text": "привет",
+          "bbox": [
+            30,
+            165,
+            145,
+            191
+          ],
+          "line_boxes": [
+            [
+              30,
+              165,
+              145,
+              191
+            ]
+          ],
+          "draw_origin": [
+            30,
+            151
+          ],
+          "font": "arial.ttf"
+        },
+        {
+          "logical_id": "short-ko-ye",
+          "language": "ko",
+          "raw_text": "예",
+          "bbox": [
+            30,
+            228,
+            66,
+            262
+          ],
+          "line_boxes": [
+            [
+              30,
+              228,
+              66,
+              262
+            ]
+          ],
+          "draw_origin": [
+            30,
+            219
+          ],
+          "font": "malgun.ttf"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "version": "1.0",
+  "purpose": "Frozen before live execution. Four developer-authored contextual translation checks; independent bilingual review is pending. Context languages are pre-annotated fixture facts, so inbound translation is intentionally bypassed. Expected patterns are limited semantic checks, not a complete quality score. Never modify expected patterns to accommodate observed model output.",
+  "cases": [
+    {
+      "id": "context-meal-zh-cn-to-en",
+      "source_language": "zh-CN",
+      "target_language": "en",
+      "text": "吃完饭再一起玩。",
+      "reply_to_message_id": "meal-a",
+      "expected_meaning_zh": "回复A：等你吃完饭，我们再一起玩；吃饭的主语是A，不是我们。",
+      "context": [
+        {"message_id":"meal-a","revision":1,"raw_text":"I'm going to eat dinner.","author_hint":"A","channel_hint":"party","language":"en"},
+        {"message_id":"shower-b","revision":1,"raw_text":"お風呂に入ってきます。","author_hint":"B","channel_hint":"party","language":"ja"}
+      ],
+      "expected_patterns": [
+        "(?iu)\\byou(?:\\s+(?:have|are)|[\\x27’](?:ve|re))?\\s+(?:finish(?:ed)?(?:\\s+eating)?|done\\s+eating|eaten|eat|(?:have|had)\\s+(?:your\\s+)?(?:dinner|meal))",
+        "(?iu)\\bplay\\b"
+      ],
+      "forbidden_patterns": ["(?iu)\\bwe\\s+(?:(?:have|are)\\s+)?(?:finish(?:ed)?|done\\s+eating|eat)\\b"]
+    },
+    {
+      "id": "context-explicit-subject-zh-cn-to-ja",
+      "source_language": "zh-CN",
+      "target_language": "ja",
+      "text": "我不会攻击。等我准备好。",
+      "reply_to_message_id": "ready-ja",
+      "expected_meaning_zh": "说话者自己不会攻击；请求对方等待说话者准备好，不能改成对方不攻击或等待对方。",
+      "context": [
+        {"message_id":"other-en","revision":1,"raw_text":"I'm going to eat dinner.","author_hint":"B","channel_hint":"party","language":"en"},
+        {"message_id":"ready-ja","revision":1,"raw_text":"準備はできましたか？","author_hint":"A","channel_hint":"party","language":"ja"}
+      ],
+      "expected_patterns": ["(?:私|僕|俺|わたし|ぼく)","攻撃.{0,12}(?:しない|しません|するつもりはない)","準備","待"],
+      "forbidden_patterns": ["(?:あなた|君).{0,4}(?:は|が).{0,5}攻撃"]
+    },
+    {
+      "id": "context-explicit-subject-zh-cn-to-ko",
+      "source_language": "zh-CN",
+      "target_language": "ko",
+      "text": "我不会攻击。等我准备好。",
+      "reply_to_message_id": "ready-ko",
+      "expected_meaning_zh": "说话者自己不会攻击；请求对方等待说话者准备好，保留第一人称和否定。",
+      "context": [
+        {"message_id":"other-ja","revision":1,"raw_text":"ご飯を食べに行きます。","author_hint":"B","channel_hint":"party","language":"ja"},
+        {"message_id":"ready-ko","revision":1,"raw_text":"준비됐나요?","author_hint":"A","channel_hint":"party","language":"ko"}
+      ],
+      "expected_patterns": ["(?:저|제|나|내|난)","공격.{0,16}(?:않|안|못)|(?:안|않).{0,12}공격","준비","기다"],
+      "forbidden_patterns": ["(?:당신|너|네가).{0,4}(?:는|가).{0,5}공격"]
+    },
+    {
+      "id": "context-explicit-subject-en-to-zh-cn",
+      "source_language": "en",
+      "target_language": "zh-CN",
+      "text": "I will not attack. Wait for me to be ready.",
+      "reply_to_message_id": "ready-zh",
+      "expected_meaning_zh": "说话者自己不会攻击；请求对方等待说话者准备好。",
+      "context": [
+        {"message_id":"other-ko","revision":1,"raw_text":"밥 먹으러 갈게요.","author_hint":"B","channel_hint":"party","language":"ko"},
+        {"message_id":"ready-zh","revision":1,"raw_text":"你准备好了吗？","author_hint":"A","channel_hint":"party","language":"zh-CN"}
+      ],
+      "expected_patterns": ["我.{0,8}(?:不|不会|不打算).{0,4}攻击","等.{0,4}我.{0,12}准备"],
+      "forbidden_patterns": ["你.{0,4}(?:不会|不).{0,4}攻击"]
+    }
+  ]
+}

@@ -1,0 +1,294 @@
+{
+  "version": "1.0",
+  "purpose": "Frozen before live calls: 24 developer-authored provisional cases, two fixed meanings for all 12 directed pairs among zh-CN/en/ja/ko. Expected patterns check configured canonical glossary terms, quantities, negation and time; passing them does not prove complete semantic correctness. Independent bilingual human review is pending. No evaluated model authors these cases or grades outputs. Source sentences, expected meanings and patterns must not be changed to accommodate observed model outputs.",
+  "cases": [
+    {
+      "id": "zh-cn-to-en-healing-potions",
+      "source_language": "zh-CN",
+      "target_language": "en",
+      "text": "先不要攻击。我需要两瓶治疗药水。",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "(?iu)\\bhealing\\s+potions?\\b",
+        "(?iu)\\b(?:2|two)\\b",
+        "(?iu)(?:do\\s+not|don[\\x27’]?t)\\s+(?:(?:start|begin)\\s+)?attack|hold\\s+off\\s+(?:on\\s+)?attack"
+      ]
+    },
+    {
+      "id": "zh-cn-to-en-shield-cooldown",
+      "source_language": "zh-CN",
+      "target_language": "en",
+      "text": "我的护盾冷却时间还剩15秒。",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "(?iu)\\bshield\\b",
+        "(?iu)\\bcooldown\\b",
+        "(?iu)\\b(?:15|fifteen)\\s+seconds?\\b"
+      ]
+    },
+    {
+      "id": "zh-cn-to-ja-healing-potions",
+      "source_language": "zh-CN",
+      "target_language": "ja",
+      "text": "先不要攻击。我需要两瓶治疗药水。",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "回復ポーション",
+        "(?:2|二|２)\\s*(?:個|本|つ)?",
+        "攻撃.{0,12}(?:しない|するな|やめ|控え)|まだ.{0,12}攻撃.{0,12}(?:ない|ません)"
+      ]
+    },
+    {
+      "id": "zh-cn-to-ja-shield-cooldown",
+      "source_language": "zh-CN",
+      "target_language": "ja",
+      "text": "我的护盾冷却时间还剩15秒。",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "シールド",
+        "クールダウン",
+        "(?:15|十五|１５)\\s*秒"
+      ]
+    },
+    {
+      "id": "zh-cn-to-ko-healing-potions",
+      "source_language": "zh-CN",
+      "target_language": "ko",
+      "text": "先不要攻击。我需要两瓶治疗药水。",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "회복\\s*물약",
+        "(?:2|두|둘)\\s*(?:개|병)?",
+        "공격.{0,12}(?:하지\\s*마|하지\\s*말|하지\\s*않|말아|금지|하지는\\s*마)"
+      ]
+    },
+    {
+      "id": "zh-cn-to-ko-shield-cooldown",
+      "source_language": "zh-CN",
+      "target_language": "ko",
+      "text": "我的护盾冷却时间还剩15秒。",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "보호막",
+        "재사용\\s*대기시간",
+        "(?:15|십오|열다섯)\\s*초"
+      ]
+    },
+    {
+      "id": "en-to-zh-cn-healing-potions",
+      "source_language": "en",
+      "target_language": "zh-CN",
+      "text": "Don't attack yet. I need two healing potions.",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "治疗药水",
+        "(?:2|两|二)\\s*(?:瓶|个|份|剂|支)?",
+        "(?:不要|别|勿).{0,8}攻击|先.{0,6}不.{0,6}攻击"
+      ]
+    },
+    {
+      "id": "en-to-zh-cn-shield-cooldown",
+      "source_language": "en",
+      "target_language": "zh-CN",
+      "text": "My shield's cooldown has 15 seconds remaining.",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "护盾",
+        "冷却时间",
+        "(?:15|十五)\\s*秒"
+      ]
+    },
+    {
+      "id": "en-to-ja-healing-potions",
+      "source_language": "en",
+      "target_language": "ja",
+      "text": "Don't attack yet. I need two healing potions.",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "回復ポーション",
+        "(?:2|二|２)\\s*(?:個|本|つ)?",
+        "攻撃.{0,12}(?:しない|するな|やめ|控え)|まだ.{0,12}攻撃.{0,12}(?:ない|ません)"
+      ]
+    },
+    {
+      "id": "en-to-ja-shield-cooldown",
+      "source_language": "en",
+      "target_language": "ja",
+      "text": "My shield's cooldown has 15 seconds remaining.",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "シールド",
+        "クールダウン",
+        "(?:15|十五|１５)\\s*秒"
+      ]
+    },
+    {
+      "id": "en-to-ko-healing-potions",
+      "source_language": "en",
+      "target_language": "ko",
+      "text": "Don't attack yet. I need two healing potions.",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "회복\\s*물약",
+        "(?:2|두|둘)\\s*(?:개|병)?",
+        "공격.{0,12}(?:하지\\s*마|하지\\s*말|하지\\s*않|말아|금지|하지는\\s*마)"
+      ]
+    },
+    {
+      "id": "en-to-ko-shield-cooldown",
+      "source_language": "en",
+      "target_language": "ko",
+      "text": "My shield's cooldown has 15 seconds remaining.",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "보호막",
+        "재사용\\s*대기시간",
+        "(?:15|십오|열다섯)\\s*초"
+      ]
+    },
+    {
+      "id": "ja-to-zh-cn-healing-potions",
+      "source_language": "ja",
+      "target_language": "zh-CN",
+      "text": "まだ攻撃しないで。回復ポーションが2個必要です。",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "治疗药水",
+        "(?:2|两|二)\\s*(?:瓶|个|份|剂|支)?",
+        "(?:不要|别|勿).{0,8}攻击|先.{0,6}不.{0,6}攻击"
+      ]
+    },
+    {
+      "id": "ja-to-zh-cn-shield-cooldown",
+      "source_language": "ja",
+      "target_language": "zh-CN",
+      "text": "シールドのクールダウンは残り15秒です。",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "护盾",
+        "冷却时间",
+        "(?:15|十五)\\s*秒"
+      ]
+    },
+    {
+      "id": "ja-to-en-healing-potions",
+      "source_language": "ja",
+      "target_language": "en",
+      "text": "まだ攻撃しないで。回復ポーションが2個必要です。",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "(?iu)\\bhealing\\s+potions?\\b",
+        "(?iu)\\b(?:2|two)\\b",
+        "(?iu)(?:do\\s+not|don[\\x27’]?t)\\s+(?:(?:start|begin)\\s+)?attack|hold\\s+off\\s+(?:on\\s+)?attack"
+      ]
+    },
+    {
+      "id": "ja-to-en-shield-cooldown",
+      "source_language": "ja",
+      "target_language": "en",
+      "text": "シールドのクールダウンは残り15秒です。",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "(?iu)\\bshield\\b",
+        "(?iu)\\bcooldown\\b",
+        "(?iu)\\b(?:15|fifteen)\\s+seconds?\\b"
+      ]
+    },
+    {
+      "id": "ja-to-ko-healing-potions",
+      "source_language": "ja",
+      "target_language": "ko",
+      "text": "まだ攻撃しないで。回復ポーションが2個必要です。",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "회복\\s*물약",
+        "(?:2|두|둘)\\s*(?:개|병)?",
+        "공격.{0,12}(?:하지\\s*마|하지\\s*말|하지\\s*않|말아|금지|하지는\\s*마)"
+      ]
+    },
+    {
+      "id": "ja-to-ko-shield-cooldown",
+      "source_language": "ja",
+      "target_language": "ko",
+      "text": "シールドのクールダウンは残り15秒です。",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "보호막",
+        "재사용\\s*대기시간",
+        "(?:15|십오|열다섯)\\s*초"
+      ]
+    },
+    {
+      "id": "ko-to-zh-cn-healing-potions",
+      "source_language": "ko",
+      "target_language": "zh-CN",
+      "text": "아직 공격하지 마세요. 회복 물약이 두 개 필요해요.",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "治疗药水",
+        "(?:2|两|二)\\s*(?:瓶|个|份|剂|支)?",
+        "(?:不要|别|勿).{0,8}攻击|先.{0,6}不.{0,6}攻击"
+      ]
+    },
+    {
+      "id": "ko-to-zh-cn-shield-cooldown",
+      "source_language": "ko",
+      "target_language": "zh-CN",
+      "text": "제 보호막의 재사용 대기시간은 15초 남았어요.",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "护盾",
+        "冷却时间",
+        "(?:15|十五)\\s*秒"
+      ]
+    },
+    {
+      "id": "ko-to-en-healing-potions",
+      "source_language": "ko",
+      "target_language": "en",
+      "text": "아직 공격하지 마세요. 회복 물약이 두 개 필요해요.",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "(?iu)\\bhealing\\s+potions?\\b",
+        "(?iu)\\b(?:2|two)\\b",
+        "(?iu)(?:do\\s+not|don[\\x27’]?t)\\s+(?:(?:start|begin)\\s+)?attack|hold\\s+off\\s+(?:on\\s+)?attack"
+      ]
+    },
+    {
+      "id": "ko-to-en-shield-cooldown",
+      "source_language": "ko",
+      "target_language": "en",
+      "text": "제 보호막의 재사용 대기시간은 15초 남았어요.",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "(?iu)\\bshield\\b",
+        "(?iu)\\bcooldown\\b",
+        "(?iu)\\b(?:15|fifteen)\\s+seconds?\\b"
+      ]
+    },
+    {
+      "id": "ko-to-ja-healing-potions",
+      "source_language": "ko",
+      "target_language": "ja",
+      "text": "아직 공격하지 마세요. 회복 물약이 두 개 필요해요.",
+      "expected_meaning_zh": "暂时不要攻击；说话者需要两瓶治疗药水。",
+      "expected_patterns": [
+        "回復ポーション",
+        "(?:2|二|２)\\s*(?:個|本|つ)?",
+        "攻撃.{0,12}(?:しない|するな|やめ|控え)|まだ.{0,12}攻撃.{0,12}(?:ない|ません)"
+      ]
+    },
+    {
+      "id": "ko-to-ja-shield-cooldown",
+      "source_language": "ko",
+      "target_language": "ja",
+      "text": "제 보호막의 재사용 대기시간은 15초 남았어요.",
+      "expected_meaning_zh": "说话者的护盾冷却时间还剩15秒。",
+      "expected_patterns": [
+        "シールド",
+        "クールダウン",
+        "(?:15|十五|１５)\\s*秒"
+      ]
+    }
+  ]
+}
