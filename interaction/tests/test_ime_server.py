@@ -148,6 +148,23 @@ def test_close_on_eof_and_repeated_init_discards_old_client(manager):
     assert not manager.services[1].isActivated
 
 
+@pytest.mark.parametrize("show,words", [(False, []), (False, ["你"]), (True, ["你"])])
+def test_hide_never_constructs_native_candidate_window_but_fallback_keeps_list(manager, show, words):
+    with server.sessions(manager) as dispatch:
+        assert dispatch(A, json.dumps(dict(INIT, seqNum=1)))["success"]
+        assert dispatch(A, json.dumps(dict(ACTIVATE, seqNum=2)))["success"]
+        manager.services[0].handleRequest = lambda msg: dict(
+            success=True, showCandidates=show, candidateList=words, candidateCursor=0,
+            compositionString="ni", showMessage={"message": ""})
+        reply = dispatch(A, json.dumps(dict(method="onKeyDown", seqNum=3)))
+        assert reply["showCandidates"] is show
+        assert reply["compositionString"] == "ni" and reply["showMessage"] == {"message": ""}
+        if show:
+            assert reply["candidateList"] == words and reply["candidateCursor"] == 0
+        else:
+            assert "candidateList" not in reply and "candidateCursor" not in reply
+
+
 @pytest.fixture(scope="module")
 def embedded():
     if sys.platform != "win32" or not PYTHON.is_file():
@@ -223,6 +240,8 @@ def test_real_mode_button_uses_mix_on_activation_and_after_each_toggle(embedded)
         INIT, ACTIVATE, dict(method="onCommand", id=1, type=0),
         dict(method="onCommand", id=3, type=0), dict(method="onCommand", id=1, type=0),
         dict(method="onCommand", id=3, type=0), dict(method="onKeyboardStatusChanged", opened=False),
+        dict(method="onKeyboardStatusChanged", opened=True),
+        dict(method="onDeactivate"), ACTIVATE,
     ]
     source = "".join(wire(A, seq, **msg) for seq, msg in enumerate(messages, 1))
     result = subprocess.run(args, cwd=package, input=source, capture_output=True,
@@ -241,7 +260,12 @@ def test_real_mode_button_uses_mix_on_activation_and_after_each_toggle(embedded)
         assert path.name in (f"mode_{state}_capson.ico", f"mode_{state}_capsoff.ico")
         assert Path(changed["switch-lang"]["icon"]).name == f"mode_{state[:3]}_half_capsoff.ico"
         assert Path(changed["switch-shape"]["icon"]).parent == package / "input_methods/rime/icons"
-    assert rows[-1]["changeButton"] == [dict(id=mode, enable=False)]
+    assert rows[6]["changeButton"] == [dict(id=mode, enable=False)]
+    reopened = [b for b in rows[7]["changeButton"] if b["id"] == mode]
+    assert reopened[0]["enable"] and reopened[0]["icon"] == reopened[-1]["icon"]
+    assert Path(reopened[0]["icon"]).name.startswith("mode_chi_half_caps")
+    reactivated = next(b for b in rows[-1]["addButton"] if b["id"] == mode)
+    assert reactivated["icon"] == reopened[0]["icon"]
 
 
 def test_real_rime_with_synthetic_tsf_controls(embedded):

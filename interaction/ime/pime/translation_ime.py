@@ -18,6 +18,20 @@ _NATIVE = dict(toggle="Ctrl+F7", preview="Ctrl+F8", confirm="Ctrl+F10")
 _PORTABLE = dict(toggle="Ctrl+Alt+F7", preview="Ctrl+Alt+F8", confirm="Ctrl+Alt+F10")
 _MODIFIERS = (VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, *range(0xA0, 0xA6))
 _PLUGIN = os.path.dirname(os.path.abspath(__file__))
+_MODE_BUTTONS = ("windows-mode-icon", "switch-lang")
+_MODE_ICONS = {
+    f"{lang}_{shape}_caps{caps}.ico"
+    for lang in ("chi", "eng") for shape in ("half", "full") for caps in ("on", "off")
+}
+
+
+def _mode_icon(path):
+    name = os.path.basename(path).lower().removeprefix("mode_")
+    if name in ("eng.ico", "chi.ico"):
+        name = name[:3] + "_half_capsoff.ico"
+    if name not in _MODE_ICONS:
+        name = "chi_half_capsoff.ico"
+    return os.path.join(_PLUGIN, "mode_" + name)
 
 
 def _chord(event):
@@ -64,26 +78,30 @@ class TranslationTextService(RimeTextService):
 
     def handleRequest(self, msg):
         reply = super().handleRequest(msg)
+        self._theme_buttons(reply)
+        return reply
+
+    @staticmethod
+    def _theme_buttons(reply):
         # PIME caches HICONs by absolute path. Keep Rime's state selection and
         # click commands, but give the mode button its own Mix resource paths.
+        current = {}
         for button in reply.get("changeButton", ()):
-            if button["id"] not in ("windows-mode-icon", "switch-lang") or not button.get("icon"):
-                continue  # Includes enable-only updates from Ctrl+Space.
-            name = os.path.basename(button["icon"])
-            if button["id"] == "switch-lang":
-                name = name.removesuffix(".ico") + "_half_capsoff.ico"
-            button["icon"] = os.path.join(_PLUGIN, "mode_" + name)
-        # Rime activates with an English placeholder followed by the real
-        # update in the same reply. Don't flash the wrong state in between.
-        if reply.get("addButton"):
-            current = {b["id"]: b["icon"] for b in reply.get("changeButton", ()) if b.get("icon")}
-            for button in reply["addButton"]:
-                if button["id"] in ("windows-mode-icon", "switch-lang"):
-                    button["icon"] = current.get(button["id"], button["icon"])
-                    button["tooltip"] = "切换中英文"
-                    if "text" in button:
-                        button["text"] = "切换中英文"
-        return reply
+            if button["id"] in _MODE_BUTTONS and button.get("icon"):
+                button["icon"] = current[button["id"]] = _mode_icon(button["icon"])
+        if not current and not reply.get("addButton"):
+            return
+        # Apply the final state even to the first enable or placeholder add.
+        # An add without a matching change must never expose a stock Rime icon.
+        for button in reply.get("changeButton", ()):
+            if button.get("enable") and button["id"] in current:
+                button["icon"] = current[button["id"]]
+        for button in reply.get("addButton", ()):
+            if button["id"] in _MODE_BUTTONS:
+                button["icon"] = current.get(button["id"]) or _mode_icon(button.get("icon") or "")
+                button["tooltip"] = "切换中英文"
+                if "text" in button:
+                    button["text"] = "切换中英文"
 
     def _ui_settings(self):
         if self.native and not self._offline_fixture:
@@ -101,10 +119,10 @@ class TranslationTextService(RimeTextService):
         return "ink_jade", "dark", 7, False
 
     def _hide_hud(self, *, keep_flash=False):
-        if self.native and not self._offline_fixture:
+        if self.native and not self._offline_fixture and self._target is not None:
             try:
                 from .candidate_window import get_hud
-                get_hud().hide(keep_flash=keep_flash)
+                get_hud().hide(keep_flash=keep_flash, editor=self._target)
             except Exception:
                 pass
 
@@ -272,6 +290,9 @@ class TranslationTextService(RimeTextService):
             self._reset()
         self.keyboardOpen = opened
         super().onKeyboardStatusChanged(opened)
+        if opened and self.native and self.session_id:
+            # Rime recreates the session but only re-enables the old icon.
+            self.updateLangStatus()
 
     def onCompositionTerminated(self, forced):
         # PIME ends its temporary UI positioning range on every message.

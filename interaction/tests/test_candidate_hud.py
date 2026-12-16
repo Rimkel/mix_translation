@@ -46,6 +46,7 @@ def test_missing_caret_does_not_call_back_into_waiting_editor(monkeypatch):
 def renderer(monkeypatch):
     hud = windows.CandidateHud()
     hud._started = True
+    hud._tid = 123
     user, surface = MagicMock(), MagicMock()
     surface.width, surface.height = 540, 90
     surface.__enter__.return_value = surface
@@ -65,6 +66,52 @@ def renderer(monkeypatch):
                                    cursor=0, preedit="ni", badge="Mix")
 
     return SimpleNamespace(hud=hud, editor=editor, surface=surface, user=user, parent=parent, show=show)
+
+
+def test_key_during_prepare_waits_for_first_paint_without_posting_to_missing_queue(renderer, monkeypatch):
+    r = renderer
+    r.hud._tid = None
+    poke = MagicMock(return_value=False)
+    monkeypatch.setattr(r.hud, "_poke", poke)
+    frame = windows._Frame(r.editor, {"candidates": ("你",)})
+    # Deterministically finish window creation when _show starts waiting.
+    def complete_startup(timeout):
+        assert not frame.visible and timeout <= 0.012
+        r.hud._tid = 123
+        r.hud._render(r.user, r.parent)
+        return frame.done.is_set()
+
+    monkeypatch.setattr(frame.done, "wait", complete_startup)
+    assert r.hud._show(frame)
+    poke.assert_not_called()
+    r.surface.present.assert_called_once()
+
+
+def test_failed_window_start_releases_waiter_and_allows_retry(renderer, monkeypatch):
+    r = renderer
+    r.hud._tid = None
+    frame = windows._Frame(r.editor, {"candidates": ("你",)})
+    assert r.hud._submit(frame)
+    monkeypatch.setattr(r.hud, "_run_window", lambda: None)
+    r.hud._run()
+    assert frame.done.is_set() and not frame.visible
+    assert r.hud._frame is None and not r.hud._started and r.hud._tid is None
+    start = MagicMock(return_value=False)
+    monkeypatch.setattr(r.hud, "_start", start)
+    assert not r.show()
+    start.assert_called_once()
+
+
+def test_duplicate_key_up_reuses_only_same_visible_frame_and_editor(renderer):
+    r = renderer
+    assert r.show()
+    r.hud.hide(editor=r.editor._replace(epoch=99))
+    assert r.show()
+    r.surface.present.assert_called_once()
+    r.user.IsWindowVisible.return_value = False
+    assert not r.show()
+    assert r.surface.present.call_count == 2
+    assert r.hud._frame is None
 
 
 @pytest.mark.parametrize("failure", ["post", "timeout", "paint", "present", "hidden", "focus"])
@@ -152,7 +199,7 @@ def test_slow_typing_reuses_only_a_still_visible_compositions_position(renderer,
     # Even after the provider cache expires there should be no jump to the
     # screen edge while entering the remaining letters of the same syllable.
     monkeypatch.setattr(windows.caret_cache, "read", lambda editor: None)
-    assert r.show()
+    assert r.hud.show_candidates(editor=r.editor, candidates=["您"], cursor=0, preedit="nin", badge="Mix")
     assert r.hud._frame.placement[-1] == line
     next_editor = r.editor._replace(epoch=10)
     monkeypatch.setattr(focus, "current_target", lambda: next_editor)

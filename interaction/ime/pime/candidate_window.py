@@ -267,6 +267,7 @@ class _Frame:
         self.until = until
         self.done = threading.Event()
         self.visible = False
+        self.window = None
         self.placement = None
         self.continuation = None
         self.retry_at = None
@@ -279,6 +280,12 @@ class _Frame:
     def active(self):
         from .focus import current_target
         return (self.until is None or monotonic() < self.until) and current_target() == self.editor
+
+    def still_visible(self):
+        if not self.visible or not self.window or not self.active():
+            return False
+        user, hwnd = self.window
+        return bool(user.IsWindowVisible(hwnd))
 
 
 class CandidateHud:
@@ -298,7 +305,23 @@ class CandidateHud:
             if self._started:
                 return
             self._started = True
-        threading.Thread(target=self._run, name="MixCandidateHud", daemon=True).start()
+        self._start()
+
+    def _start(self):
+        try:
+            threading.Thread(target=self._run, name="MixCandidateHud", daemon=True).start()
+            return True
+        except (RuntimeError, OSError):
+            self._retire()
+            return False
+
+    def _retire(self):
+        with self._lock:
+            self._started = False
+            self._tid = None
+            if self._frame:
+                self._frame.done.set()
+                self._frame = None
 
     def show_candidates(
         self,
@@ -320,8 +343,15 @@ class CandidateHud:
             badge=badge, badge_kind=badge_kind, draft_text=draft_text,
             has_prev=has_prev, has_next=has_next, theme=theme, color_mode=color_mode,
         )
-        frame = _Frame(editor, content)
-        return self._show(frame)
+        # Rime often repeats the entire list on key-up. Don't put an already
+        # visible, identical frame through another timed paint.
+        previous = self._frame
+        if (previous and previous.editor == editor and previous.content == content
+                and previous.still_visible()):
+            with self._lock:
+                if self._frame is previous:
+                    return True
+        return self._show(_Frame(editor, content))
 
     def notice(self, message, editor, duration, *, theme, color_mode):
         content = dict(message=message, theme=theme, color_mode=color_mode)
@@ -367,15 +397,20 @@ class CandidateHud:
             self._frame = frame
             start = not self._started
             self._started = True
+            starting = self._tid is None
         if start:
-            threading.Thread(target=self._run, name="MixCandidateHud", daemon=True).start()
-            return True  # The window thread reads the latest frame at startup.
+            return self._start()
+        if starting:
+            # prepare() already started the worker. It reads the latest frame
+            # after publishing its queue. _show still requires a visible paint.
+            return True
         return self._poke()
 
-    def hide(self, expected=None, *, keep_flash=False):
+    def hide(self, expected=None, *, keep_flash=False, editor=None):
         with self._lock:
             frame = self._frame
             if (frame is None or (expected is not None and frame is not expected)
+                    or (editor is not None and frame.editor != editor)
                     or (keep_flash and "label" in frame.content)):
                 return
             self._frame = None
@@ -389,6 +424,14 @@ class CandidateHud:
             return False
 
     def _run(self):
+        try:
+            self._run_window()
+        finally:
+            # A failed CreateWindowEx or an exited message loop must not
+            # permanently pin the backend to the fallback renderer.
+            self._retire()
+
+    def _run_window(self):
         user = ct.WinDLL("user32", use_last_error=True)
         kernel = ct.WinDLL("kernel32", use_last_error=True)
         user.CreateWindowExW.restype = wt.HWND
@@ -400,15 +443,19 @@ class CandidateHud:
             0, 0, 1, 1, None, None, None, None,
         )
         if not hwnd:
-            self.hide()
             return
         parent = wt.HWND(hwnd)
-        self._tid = kernel.GetCurrentThreadId()
         try:
-            # Load fonts and GDI+ on this thread before the first composition.
-            if self._frame is None:
-                with render_mode_flash_surface("中"):
-                    pass
+            with self._lock:
+                self._tid = kernel.GetCurrentThreadId()
+                idle = self._frame is None
+            if idle:
+                # Warm the same fonts and drawing path as a real first key.
+                try:
+                    with render_candidate_surface(candidates=("中",), preedit="zhong"):
+                        pass
+                except Exception:
+                    pass  # The actual paint can still succeed.
             self._render(user, parent)
             while user.GetMessageW(ct.byref(msg), None, 0, 0) > 0:
                 if msg.message == _WM_APP_UPDATE:
@@ -419,8 +466,6 @@ class CandidateHud:
                     user.TranslateMessage(ct.byref(msg))
                     user.DispatchMessageW(ct.byref(msg))
         finally:
-            self._tid = None
-            self.hide()
             user.DestroyWindow(parent)
 
     def _check_focus(self, user, parent):
@@ -515,6 +560,7 @@ class CandidateHud:
                 if not user.IsWindowVisible(parent) or not user.SetTimer(parent, _TIMER_FOCUS, 30 if refine else 80, None):
                     return
                 with self._lock:
+                    frame.window = (user, parent)
                     shown = frame.visible = self._frame is frame
         except Exception:
             # Never lose the original TSF candidate list to a display failure.

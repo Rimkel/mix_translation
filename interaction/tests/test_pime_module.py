@@ -389,6 +389,20 @@ def test_only_a_visible_custom_window_can_suppress_the_native_list(native, monke
         hud.show_candidates.assert_not_called()
 
 
+def test_mode_button_without_matching_change_never_uses_stock_icons(native):
+    reply = {"addButton": [
+        dict(id="windows-mode-icon", icon="rime/icons/chi_full_capson.ico", commandId=1),
+        dict(id="switch-lang", icon="rime/icons/eng.ico", text="切換"),
+        dict(id="settings", icon="rime/icons/config.ico"),
+    ]}
+    native._theme_buttons(reply)
+    mode, lang, settings = reply["addButton"]
+    assert Path(mode["icon"]) == PLUGIN / "mode_chi_full_capson.ico" and mode["commandId"] == 1
+    assert Path(lang["icon"]) == PLUGIN / "mode_eng_half_capsoff.ico"
+    assert lang["text"] == mode["tooltip"] == "切换中英文"
+    assert settings["icon"] == "rime/icons/config.ico"
+
+
 def test_initial_open_request_waits_for_windows_and_respects_manual_close(native):
     native.keyboardOpen = False
     native.onActivate()

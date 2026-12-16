@@ -222,6 +222,11 @@ def sessions(manager):
             reply = service.handleRequest(msg)
             if method == "onActivate":
                 check_schema(service)
+            if reply.get("showCandidates") is False:
+                # PIME updates (and can create) its native window before it
+                # handles a hide, even for an empty list. Send only the hide.
+                reply.pop("candidateList", None)
+                reply.pop("candidateCursor", None)
             if method not in EDIT_METHODS:
                 # The frontend has no EditSession in filters/notifications.
                 reply.pop("showMessage", None)
@@ -274,6 +279,14 @@ def main():
                 service.handleRequest({"method": "onDeactivate"})
                 print(json.dumps(metadata), file=output, flush=True)
             else:
+                if args.profile is None:
+                    # Start the hidden renderer before the first TSF client
+                    # activates. Keep dictionary deployment and probes headless.
+                    with suppress(Exception):
+                        from input_methods.mix_translation.mix_control import snapshot
+                        if snapshot().get("custom_hud", True):
+                            from input_methods.mix_translation.candidate_window import get_hud
+                            get_hud().prepare()
                 serve(manager, sys.stdin, output)
     except Exception:
         print("Mix Translation PIME backend unavailable.", file=sys.stderr)
