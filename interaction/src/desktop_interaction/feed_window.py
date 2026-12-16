@@ -5,12 +5,20 @@ from pathlib import Path
 import re
 import sys
 
-from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel,
-                               QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .capture_exclusion import CaptureExclusion
-from .overlay import TranslationOverlay
+from .overlay import TranslationOverlay, _resolve_palette
 from .translation_feed import TranslationFeedClient
 
 
@@ -44,43 +52,81 @@ class FeedWindow(QWidget):
     failed = Signal(str)
     stopped = Signal()
 
-    def __init__(self, session, translations_url, capture_region_file=None, *, region=None):
-        super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint |
-                         Qt.WindowType.WindowStaysOnTopHint)
+    def __init__(
+        self,
+        session,
+        translations_url,
+        capture_region_file=None,
+        *,
+        region=None,
+        theme="ink_jade",
+        color_mode="dark",
+    ):
+        super().__init__(
+            None,
+            Qt.WindowType.Window
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint,
+        )
         match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/translations", translations_url)
         if not match or int(match[1]) > 65535 or not session.strip():
             raise ValueError("请指定有效会话和本机 Java 译文地址")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle("公屏译文 · 控制栏")
-        self.setStyleSheet("QWidget {background:#112033;color:#eaf4ff;}"
-                           "QPushButton {padding:5px 10px;background:#245681;border-radius:4px;}"
-                           "QPushButton:hover {background:#3272a5;}")
-        self.overlay = TranslationOverlay()
+        self._theme = theme
+        self._color_mode = color_mode
+        self._pal = _resolve_palette(theme, color_mode)
+
+        self.overlay = TranslationOverlay(theme=theme, color_mode=color_mode)
+
+        status_row = QHBoxLayout()
+        status_row.setSpacing(6)
+        self._dot = QLabel("●")
+        self._dot.setFixedWidth(12)
+        status_row.addWidget(self._dot)
         self.status = QLabel()
         self.status.setTextFormat(Qt.TextFormat.PlainText)
+        status_row.addWidget(self.status, 1)
+
         self.interactive = QCheckBox("交互模式")
         self.interactive.toggled.connect(self.overlay.interaction_mode)
         self.restore = QPushButton("恢复悬浮窗")
+        self.restore.setCursor(Qt.CursorShape.PointingHandCursor)
         self.restore.clicked.connect(self.restore_overlay)
         self.exit_button = QPushButton("停止智能会话" if region else "关闭退出")
+        self.exit_button.setObjectName("dangerBtn")
+        self.exit_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.exit_button.clicked.connect(self.close)
+
         layout = QVBoxLayout(self)
-        layout.addWidget(self.status)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(8)
+        layout.addLayout(status_row)
+
         ime = os.environ.get("MIX_IME_STATUS") if not region else None
         if ime:
-            self.ime_status = QLabel({
-                "ready": "Mix 输入法已连接   ·   使用暂存快捷键",
-                "outdated": "Mix 输入法需更新   ·   仅公屏翻译",
-            }.get(ime, "Mix 输入法未连接   ·   检查输入法后台"))
-            self.ime_status.setStyleSheet("color:" + ("#79efd0" if ime == "ready" else "#ffcb80"))
+            self.ime_status = QLabel(
+                {
+                    "ready": "Mix 输入法已连接   ·   使用暂存快捷键",
+                    "outdated": "Mix 输入法需更新   ·   仅公屏翻译",
+                }.get(ime, "Mix 输入法未连接   ·   检查输入法后台")
+            )
+            self.ime_status.setStyleSheet(
+                "color:" + (self._pal["accent"] if ime == "ready" else self._pal["smart"]) + ";font-size:12px;"
+            )
             layout.addWidget(self.ime_status)
+
         tools = QHBoxLayout()
+        tools.setSpacing(8)
         tools.addWidget(self.interactive)
         tools.addStretch()
         tools.addWidget(self.restore)
         tools.addWidget(self.exit_button)
         layout.addLayout(tools)
-        self.setFixedSize(self.sizeHint().expandedTo(QSize(340, 84)))
+
+        self.apply_theme(theme, color_mode)
+        self.setFixedSize(self.sizeHint().expandedTo(QSize(352, 88)))
         self._closed = False
         self._hidden = False
         self.capture_notice = ""
@@ -91,13 +137,77 @@ class FeedWindow(QWidget):
         self._regions = []
         self._areas = []
         self._arrange()
-        self.feed = TranslationFeedClient(translations_url, session,
-                                          lambda event: self.overlay.chat(event, compact=True),
-                                          timeout=2, notify=self._notice)
+        self.feed = TranslationFeedClient(
+            translations_url,
+            session,
+            lambda event: self.overlay.chat(event, compact=True),
+            timeout=2,
+            notify=self._notice,
+        )
         self.timer = QTimer(self)
         self.timer.setInterval(100)
         self.timer.timeout.connect(self._poll)
         self._update_status()
+
+    def apply_theme(self, theme="ink_jade", color_mode="dark"):
+        self._theme, self._color_mode = theme, color_mode
+        self._pal = _resolve_palette(theme, color_mode)
+        pal = self._pal
+        self.setStyleSheet(f"""
+            QWidget {{
+                background: transparent;
+                color: {pal['text']};
+                font-family: 'Microsoft YaHei UI';
+                font-size: 12.5px;
+            }}
+            QLabel {{
+                background: transparent;
+                color: {pal['text']};
+                font-weight: 600;
+            }}
+            QCheckBox {{
+                color: {pal['text_secondary']};
+                spacing: 6px;
+            }}
+            QPushButton {{
+                padding: 5px 11px;
+                background: {pal['card']};
+                color: {pal['text']};
+                border: 1px solid {pal['border']};
+                border-radius: 7px;
+                font-weight: 500;
+            }}
+            QPushButton:hover {{
+                border-color: {pal['accent']};
+                color: {pal['accent']};
+            }}
+            QPushButton#dangerBtn {{
+                background: {pal['accent_soft']};
+                color: {pal['accent']};
+                border: 1px solid {pal['accent']};
+                font-weight: 600;
+            }}
+            QPushButton#dangerBtn:hover {{
+                background: {pal['accent']};
+                color: {pal['accent_text']};
+            }}
+        """)
+        self._dot.setStyleSheet(f"color:{pal['accent']};font-size:11px;background:transparent;")
+        self.overlay.apply_theme(theme, color_mode)
+        self.update()
+
+    def paintEvent(self, event):
+        pal = self._pal
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
+        bg = QColor(pal["canvas"])
+        bg.setAlpha(236 if pal["mode"] == "dark" else 245)
+        painter.setBrush(bg)
+        painter.setPen(QPen(QColor(pal["border"]), 1.0))
+        painter.drawRoundedRect(rect, 12.0, 12.0)
+        painter.end()
+        super().paintEvent(event)
 
     def _notice(self, message):
         if "暂不可用" in message:
@@ -120,21 +230,28 @@ class FeedWindow(QWidget):
         self.overlay.hide()
         self.hide()
         self._areas, self._regions = areas, regions
-        control, display = _placement(areas, regions, self.size(), QSize(380, 340),
-                                      self.overlay.minimumSize())
+        control, display = _placement(
+            areas, regions, self.size(), QSize(380, 340), self.overlay.minimumSize()
+        )
         self.setGeometry(control)
         self.overlay.set_capture_regions([*regions, control])
         self.overlay.setGeometry(display)
 
     def _update_status(self):
+        pal = self._pal
         if self.capture_notice:
             label = self.capture_notice
+            dot_color = pal["smart"]
         elif not self.overlay.isVisible():
             label = "译文已隐藏，请点恢复悬浮窗"
+            dot_color = pal["smart"]
         elif self._message:
             label = self._message
+            dot_color = pal["smart"]
         else:
             label = f"已连接 · 最近 {self.overlay.messages.count()} 条"
+            dot_color = pal["accent"]
+        self._dot.setStyleSheet(f"color:{dot_color};font-size:11px;background:transparent;")
         self.status.setText("公屏译文  ·  " + label)
 
     def _show_pair(self):

@@ -127,6 +127,9 @@ def shortcut(root, remove=False):
         link.TargetPath, link.Arguments = exe, subprocess.list2cmdline(args)
         link.WorkingDirectory = str(root)
         link.Description = "打开 Mix 翻译输入法设置"
+        ico = root / "interaction/ime/pime/icon.ico"
+        if ico.is_file():
+            link.IconLocation = f"{ico},0"
         link.Save()
 
 

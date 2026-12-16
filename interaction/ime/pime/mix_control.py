@@ -13,12 +13,16 @@ import re
 import subprocess
 from time import monotonic, sleep
 
+from .mix_theme import CANDIDATE_COUNTS, COLOR_MODES, THEMES
+
 VERSION = 1
 SIZE = 8192
 KEYS = dict(toggle="Ctrl+F7", preview="Ctrl+F8", confirm="Ctrl+F10",
             session="Ctrl+Alt+O", reselect="Ctrl+Alt+R", hide="Ctrl+Alt+H")
 LANGUAGES = {"en": "英语", "ja": "日语", "ko": "韩语"}
-_cache = dict(target="en", hotkeys=KEYS)
+_UI_DEFAULTS = dict(theme="ink_jade", color_mode="dark", candidate_count=7, custom_hud=True, user_dict=True)
+_CORE_KEYS = frozenset({"version", "target", "hotkeys", "login", "self_authors", "ocr_languages", "opacity"})
+_cache = dict(target="en", hotkeys=KEYS, **_UI_DEFAULTS)
 _launch_after = 0.
 
 
@@ -40,30 +44,45 @@ def preferences(data):
             for k, v in data["hotkeys"].items()}
     if len(set(filter(bool, keys.values()))) != sum(map(bool, keys.values())):
         raise ValueError("多个动作不能使用同一快捷键")
-    return dict(target=data["target"], hotkeys=keys)
+    theme = data.get("theme", _UI_DEFAULTS["theme"])
+    color_mode = data.get("color_mode", _UI_DEFAULTS["color_mode"])
+    candidate_count = data.get("candidate_count", _UI_DEFAULTS["candidate_count"])
+    custom_hud = data.get("custom_hud", _UI_DEFAULTS["custom_hud"])
+    user_dict = data.get("user_dict", _UI_DEFAULTS["user_dict"])
+    if (theme not in THEMES or color_mode not in COLOR_MODES
+            or type(candidate_count) is not int or candidate_count not in CANDIDATE_COUNTS
+            or type(custom_hud) is not bool or type(user_dict) is not bool):
+        raise ValueError("外观或输入设置无效")
+    return dict(target=data["target"], hotkeys=keys, theme=theme, color_mode=color_mode,
+                candidate_count=candidate_count, custom_hud=custom_hud, user_dict=user_dict)
 
 
 def defaults():
     return dict(version=VERSION, target="en", hotkeys=dict(KEYS), login=True, self_authors="我",
-                ocr_languages="base", opacity=90)
+                ocr_languages="base", opacity=90, **_UI_DEFAULTS)
 
 
 def validated(data):
-    if (not isinstance(data, dict) or data.keys() != defaults().keys()
-            or type(data["version"]) is not int or data["version"] != VERSION
-            or type(data["login"]) is not bool or type(data["opacity"]) is not int
-            or not 40 <= data["opacity"] <= 100 or data["ocr_languages"] not in ("base", "base,ko")
-            or not isinstance(data["self_authors"], str) or len(data["self_authors"]) > 200
-            or not data["self_authors"].isprintable()
-            or not isinstance(data["hotkeys"], dict)
-            or any(type(value) is not str for value in data["hotkeys"].values())
-            or not isinstance(data["target"], str)):
+    if not isinstance(data, dict):
         raise ValueError("设置无效，请检查昵称、透明度和快捷键")
-    names = [n.strip() for n in data["self_authors"].replace("，", ",").split(",") if n.strip()]
+    all_keys = set(defaults().keys())
+    if not _CORE_KEYS.issubset(data.keys()) or not set(data.keys()).issubset(all_keys):
+        raise ValueError("设置无效，请检查昵称、透明度和快捷键")
+    merged = {**defaults(), **data}
+    if (type(merged["version"]) is not int or merged["version"] != VERSION
+            or type(merged["login"]) is not bool or type(merged["opacity"]) is not int
+            or not 40 <= merged["opacity"] <= 100 or merged["ocr_languages"] not in ("base", "base,ko")
+            or not isinstance(merged["self_authors"], str) or len(merged["self_authors"]) > 200
+            or not merged["self_authors"].isprintable()
+            or not isinstance(merged["hotkeys"], dict)
+            or any(type(value) is not str for value in merged["hotkeys"].values())
+            or not isinstance(merged["target"], str)):
+        raise ValueError("设置无效，请检查昵称、透明度和快捷键")
+    names = [n.strip() for n in merged["self_authors"].replace("，", ",").split(",") if n.strip()]
     names = list(dict.fromkeys(["我", *names]))
     if len(",".join(names)) > 200:
         raise ValueError("昵称列表过长")
-    return {**data, **preferences(data), "self_authors": ",".join(names)}
+    return {**merged, **preferences(merged), "self_authors": ",".join(names)}
 
 
 def seed(profile):

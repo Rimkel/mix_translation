@@ -91,7 +91,8 @@ class SelectionCanvas(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#15191f"))
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.fillRect(self.rect(), QColor("#0B1017"))
         rect = self.image_rect()
         painter.drawImage(rect, self.image)
         shade = QPainterPath()
@@ -101,26 +102,86 @@ class SelectionCanvas(QWidget):
             cutout = QPainterPath()
             cutout.addRect(selected)
             shade = shade.subtracted(cutout)
-        painter.fillPath(shade, QColor(0, 0, 0, 90))
+        painter.fillPath(shade, QColor(8, 12, 18, 138))
         if self._selection:
-            painter.setPen(QPen(QColor("#58d9ee"), 2))
+            selected = self.selection_rect()
+            painter.setPen(QPen(QColor("#2DD4BF"), 2.0))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(self.selection_rect())
+            painter.drawRect(selected)
+
+            # L-shaped luminous viewfinder corner handles.
+            arm = min(16.0, selected.width() / 3.0, selected.height() / 3.0)
+            painter.setPen(QPen(QColor("#5EEAD4"), 3.2))
+            x1, y1, x2, y2 = selected.left(), selected.top(), selected.right(), selected.bottom()
+            for cx, cy, dx, dy in (
+                (x1, y1, 1, 1), (x2, y1, -1, 1), (x1, y2, 1, -1), (x2, y2, -1, -1)
+            ):
+                painter.drawLine(QPointF(cx, cy), QPointF(cx + dx * arm, cy))
+                painter.drawLine(QPointF(cx, cy), QPointF(cx, cy + dy * arm))
+
+            # Floating real-time dimension pill above (or inside) the selection.
+            s = self._selection
+            label = f"{s['width']} × {s['height']} px"
+            fm = painter.fontMetrics()
+            pw = fm.horizontalAdvance(label) + 18
+            ph = 24
+            px = max(rect.left() + 6, min(selected.left(), rect.right() - pw - 6))
+            py = selected.top() - ph - 8
+            if py < rect.top() + 4:
+                py = selected.top() + 8
+            pill = QRectF(px, py, pw, ph)
+            painter.setBrush(QColor(15, 20, 27, 232))
+            painter.setPen(QPen(QColor("#2DD4BF"), 1.0))
+            painter.drawRoundedRect(pill, 7.0, 7.0)
+            painter.setPen(QColor("#F1F5F9"))
+            painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, label)
 
 
 class RegionDialog(QDialog):
     def __init__(self, image_bgr, output_info: dict, parent=None):
         super().__init__(parent)
         self.output_info = dict(output_info)
-        self.setWindowTitle("聊天区域框选")
+        self.setWindowTitle("Mix · 聊天区域框选")
         self.setObjectName("chatRegionDialog")
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         self.setMinimumSize(500, 360)
+        self.setStyleSheet("""
+            QDialog#chatRegionDialog {
+                background: #0F141B;
+                color: #F1F5F9;
+                font-family: 'Microsoft YaHei UI';
+                font-size: 13px;
+            }
+            QLabel { color: #F1F5F9; background: transparent; }
+            QLabel#selectionHint, QLabel#selectionStatus { color: #94A3B8; }
+            QPushButton {
+                background: #17202B;
+                color: #F1F5F9;
+                border: 1px solid #263242;
+                border-radius: 8px;
+                padding: 7px 16px;
+                font-weight: 600;
+            }
+            QPushButton:hover { border-color: #14B8A6; color: #2DD4BF; }
+            QPushButton#confirmRegionButton {
+                background: #14B8A6;
+                color: #041614;
+                border: none;
+            }
+            QPushButton#confirmRegionButton:hover { background: #2DD4BF; }
+            QPushButton#confirmRegionButton:disabled {
+                background: #1F2A38;
+                color: #64748B;
+            }
+        """)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(10)
         title = QLabel("拖动框选聊天区域")
-        title.setStyleSheet("font-size: 20px; font-weight: 600;")
+        title.setStyleSheet("font-size: 18px; font-weight: 700; color: #F1F5F9;")
         layout.addWidget(title)
-        description = QLabel("在当前屏幕快照上拖动选区；回车确认，Esc 取消。需要调整时可重新拖动。")
+        description = QLabel("在当前屏幕快照上拖动选区；回车确认，Esc 取消。请避开输入框和隐私内容。")
+        description.setObjectName("selectionHint")
         description.setWordWrap(True)
         layout.addWidget(description)
         self.canvas = SelectionCanvas(image_bgr, self)

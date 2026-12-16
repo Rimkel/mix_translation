@@ -58,6 +58,100 @@ class TranslationTextService(RimeTextService):
         self._command_text = ""
         self._notice = None
         self._keys = _NATIVE if self.native else _PORTABLE
+        self._ascii_state = None
+
+    def _ui_settings(self):
+        if self.native and not self._offline_fixture:
+            try:
+                from .mix_control import snapshot
+                row = snapshot()
+                return (
+                    row.get("theme", "ink_jade"),
+                    row.get("color_mode", "dark"),
+                    row.get("candidate_count", 7),
+                    bool(row.get("custom_hud", True)),
+                )
+            except Exception:
+                pass
+        return "ink_jade", "dark", 7, False
+
+    def _hide_hud(self):
+        if self.native and not self._offline_fixture:
+            try:
+                from .candidate_window import get_hud
+                get_hud().hide()
+            except Exception:
+                pass
+
+    def _rime_page_flags(self):
+        if not self.session_id:
+            return False, False
+        try:
+            from input_methods.rime.librime import RimeContext
+            ctx = RimeContext()
+            if rime.get_context(self.session_id, ctx):
+                try:
+                    return ctx.menu.page_no > 0, not bool(ctx.menu.is_last_page)
+                finally:
+                    rime.free_context(ctx)
+        except Exception:
+            pass
+        return False, False
+
+    def _render_custom_hud(self, *, badge, badge_kind, draft_text=""):
+        theme, color_mode, _, custom_hud = self._ui_settings()
+        if not custom_hud or not self.native or self._offline_fixture:
+            return False
+        try:
+            from .candidate_window import get_hud
+            hud = get_hud()
+            anchor = hud.can_anchor(self._target)
+            if not anchor:
+                hud.hide()
+                return False
+            has_prev, has_next = self._rime_page_flags()
+            shown = hud.show_candidates(
+                editor=self._target,
+                anchor=anchor,
+                candidates=list(self.candidateList),
+                cursor=getattr(self, "candidateCursor", 0),
+                preedit=self.spelling or self.compositionString,
+                badge=badge,
+                badge_kind=badge_kind,
+                draft_text=draft_text,
+                has_prev=has_prev,
+                has_next=has_next,
+                theme=theme,
+                color_mode=color_mode,
+            )
+            if shown:
+                self.currentReply["showCandidates"] = False
+                self.currentReply["candidateList"] = []
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _sync_ordinary_hud(self):
+        if self.showCandidates and self.candidateList:
+            if not self._render_custom_hud(badge="中 · Mix", badge_kind="accent"):
+                self._hide_hud()
+        else:
+            self._hide_hud()
+
+    def createSession(self):
+        had_session = bool(self.session_id)
+        super().createSession()
+        if self.session_id and not had_session:
+            _, _, count, _ = self._ui_settings()
+            if hasattr(self, "customizeUI"):
+                self.customizeUI(
+                    candFontSize=13,
+                    candFontName="Microsoft YaHei UI",
+                    candPerRow=count,
+                    candUseCursor=True,
+                )
+            rime.set_option(self.session_id, b"_horizontal", True)
 
     def _action(self, event, *, refresh=False):
         chord = _chord(event)
@@ -92,6 +186,7 @@ class TranslationTextService(RimeTextService):
 
     def _reset(self):
         private = self.native and self.translation_mode
+        self._hide_hud()
         self._invalidate()
         self._session = None
         self._language = None
@@ -190,6 +285,18 @@ class TranslationTextService(RimeTextService):
                                          translateModifiers(keyEvent, isUp)))
         if self.native and isUp and keyEvent.keyCode in (VK_SHIFT, 0xA0, 0xA1, 0x14):
             self.updateLangStatus()
+            if not self._offline_fixture and not self.translation_mode and self.session_id:
+                try:
+                    is_ascii = bool(rime.get_option(self.session_id, b"ascii_mode"))
+                    if self._ascii_state is not None and is_ascii != self._ascii_state:
+                        theme, color_mode, _, custom_hud = self._ui_settings()
+                        if custom_hud:
+                            from .candidate_window import get_hud
+                            get_hud().flash_mode("EN" if is_ascii else "中", self._target,
+                                                 theme=theme, color_mode=color_mode)
+                    self._ascii_state = is_ascii
+                except Exception:
+                    pass
         return handled
 
     def setCompositionString(self, text):
@@ -225,6 +332,18 @@ class TranslationTextService(RimeTextService):
 
     def _preview(self):
         if self.native and self.showCandidates:
+            if self.candidateList:
+                if self._smart:
+                    badge, kind = "智能回复 · 自动判断", "smart"
+                elif self._language:
+                    from .java_preview import target_label
+                    badge, kind = target_label({"language": self._language}, quick=True), "quick"
+                else:
+                    badge, kind = "翻译暂存", "quick"
+                if self._render_custom_hud(badge=badge, badge_kind=kind, draft_text=self.draft.text):
+                    self.hideMessage()
+                    return
+            self._hide_hud()
             # PIME creates a temporary range for showMessage and releases
             # it after positioning the candidate list. Hide the helper in
             # the same reply. A persistent composition can capture selected
@@ -236,25 +355,27 @@ class TranslationTextService(RimeTextService):
                 words = list(self.candidateList)
                 words[0] += "    〔" + self.draft.text[-20:] + " · " + self.spelling + "〕"
                 self.currentReply["candidateList"] = words
-        elif self.draft.preview:
-            self.showMessage(self.draft.preview + "   30 秒内 " + self._keys["confirm"] + " 确认", 30)
-        elif self._language or self._smart:
-            from .java_preview import target_label
-            mode = "智能回复 · 自动判断" if self._smart else target_label({"language": self._language}, quick=True)
-            if self.draft.text or self.spelling:
-                self.showMessage(mode + "  ·  暂存  " + self.draft.text + "  " + self.spelling, 10)
-            else:
-                model = "本地 mock" if self._session and self._session.model == "mock" else "DeepSeek"
-                self.showMessage(self._mode_hint + mode + "  ·  " + self._keys["preview"]
-                                 + " 发送暂存给 " + model + "  ·  Esc 取消", 6)
-                self._mode_hint = ""
-        elif self.draft.text or self.spelling:
-            self.showMessage("暂存  " + self.draft.text + "  " + self.spelling, 10)
-        elif self._session is not None:
-            model = "DeepSeek" if self._session.model == "deepseek" else "本地 mock"
-            self.showMessage("翻译模式  ·  " + self._keys["preview"] + " 发送暂存给 " + model + "  ·  Esc 取消", 5)
         else:
-            self.showMessage("翻译模式  ·  选词后按 " + self._keys["preview"] + "  ·  Esc 取消", 5)
+            self._hide_hud()
+            if self.draft.preview:
+                self.showMessage(self.draft.preview + "   30 秒内 " + self._keys["confirm"] + " 确认", 30)
+            elif self._language or self._smart:
+                from .java_preview import target_label
+                mode = "智能回复 · 自动判断" if self._smart else target_label({"language": self._language}, quick=True)
+                if self.draft.text or self.spelling:
+                    self.showMessage(mode + "  ·  暂存  " + self.draft.text + "  " + self.spelling, 10)
+                else:
+                    model = "本地 mock" if self._session and self._session.model == "mock" else "DeepSeek"
+                    self.showMessage(self._mode_hint + mode + "  ·  " + self._keys["preview"]
+                                     + " 发送暂存给 " + model + "  ·  Esc 取消", 6)
+                    self._mode_hint = ""
+            elif self.draft.text or self.spelling:
+                self.showMessage("暂存  " + self.draft.text + "  " + self.spelling, 10)
+            elif self._session is not None:
+                model = "DeepSeek" if self._session.model == "deepseek" else "本地 mock"
+                self.showMessage("翻译模式  ·  " + self._keys["preview"] + " 发送暂存给 " + model + "  ·  Esc 取消", 5)
+            else:
+                self.showMessage("翻译模式  ·  选词后按 " + self._keys["preview"] + "  ·  Esc 取消", 5)
 
     def _begin_sentence(self):
         # The portable E2 worker has no native client or network path.
@@ -560,7 +681,9 @@ class TranslationTextService(RimeTextService):
         if not self.translation_mode:
             if self.native and _chord(event):
                 return False
-            return super().onKeyDown(event)
+            result = super().onKeyDown(event)
+            self._sync_ordinary_hud()
+            return result
         if code in _MODIFIERS:
             return False
         if code == VK_ESCAPE:
@@ -613,7 +736,9 @@ class TranslationTextService(RimeTextService):
             self._down.discard(event.keyCode)
             return True
         if not self.translation_mode:
-            return super().onKeyUp(event)
+            result = super().onKeyUp(event)
+            self._sync_ordinary_hud()
+            return result
         if event.keyCode in self._rime_keys:
             self._rime_keys.discard(event.keyCode)
             if self.processKey(event, True):

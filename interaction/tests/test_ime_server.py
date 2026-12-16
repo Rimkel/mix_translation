@@ -311,7 +311,8 @@ raise SystemExit(server.main())
     assert [(i, r["commitString"]) for i, r in enumerate(replies) if r.get("commitString")] == [
         (chinese, "你好"), (confirmation, english),
     ]
-    assert not (package.parent / "profile/PIME/Rime/pinyin_simp.userdb").exists()
+    assert len(replies[ordinary]["candidateList"]) == 7
+    assert (package.parent / "profile/PIME/Rime/pinyin_simp.userdb").exists()
 
 
 JAVA_PROBE = """

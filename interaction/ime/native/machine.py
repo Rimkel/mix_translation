@@ -137,15 +137,19 @@ def update(expected):
     new = json.loads(manifest.read_text("utf-8"))
     allowed = {package.EDITOR, package.BRANDING, "python/server.py", "python/mix_start.py",
                *(package.PLUGIN + "/" + n for n in ("focus.py", "translation_ime.py", "ime_draft.py",
-                                                    "java_preview.py", "preview_window.py", "mix_control.py", "ime_commands.py", "protocol.py"))}
+                                                    "java_preview.py", "preview_window.py", "mix_control.py",
+                                                    "ime_commands.py", "mix_theme.py", "gdiplus_hud.py",
+                                                    "candidate_window.py", "icon.ico", "protocol.py"))}
     if not isinstance(new, dict) or (set(old) - set(new)) or any(
         k not in allowed and (k not in old or old[k] != v) for k, v in new.items()
     ):
         raise RuntimeError("Runtime change requires a fresh installation")
-    # Preserve the existing branding assembly (compiler embeds a new timestamp).
+    # Preserve the existing branding assembly unless the source icon itself changed.
     if package.BRANDING not in old:
         raise RuntimeError("Missing embedded icon. Reinstall with this version.")
-    new[package.BRANDING] = old[package.BRANDING]
+    icon_key = package.PLUGIN + "/icon.ico"
+    if old.get(icon_key) == new.get(icon_key):
+        new[package.BRANDING] = old[package.BRANDING]
     changed = [k for k in new if old.get(k) != new[k]]
     # Store rollback copies in memory. Only the files above are eligible.
     backups = {}

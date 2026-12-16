@@ -33,6 +33,49 @@ def session_fingerprint():
     return sha256(encoded.encode("ascii")).hexdigest()
 
 
+def _ui_prefs(profile):
+    """Read persisted UI/input preferences safely without breaking startup."""
+    candidate_count, user_dict = 7, True
+    try:
+        raw = (profile / "settings.json").read_bytes()[:8193]
+        if len(raw) <= 8192:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                if data.get("candidate_count") in (5, 7, 9):
+                    candidate_count = data["candidate_count"]
+                if isinstance(data.get("user_dict"), bool):
+                    user_dict = data["user_dict"]
+    except (OSError, ValueError, TypeError):
+        pass
+    return candidate_count, user_dict
+
+
+def _write_managed_yaml(path, body):
+    """Create or refresh Mix-managed Rime YAML without overwriting custom user edits."""
+    marker = "# mix-managed\n"
+    if path.exists():
+        try:
+            existing = path.read_text(encoding="utf-8")
+        except OSError:
+            return False
+        if not existing.startswith(marker):
+            # Upgrade legacy minimal Mix-generated files cleanly, never touch user customizations.
+            legacy = {
+                "patch:\n  schema_list:\n    - schema: pinyin_simp\n",
+                'patch:\n  "translator/enable_user_dict": false\n',
+            }
+            if existing not in legacy:
+                return False
+    content = marker + body
+    try:
+        if path.exists() and path.read_text(encoding="utf-8") == content:
+            return False
+        path.write_text(content, encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
 def configure(profile):
     os.environ.pop("DEEPSEEK_API_KEY", None)
     # Rime reads APPDATA during its first import. Only change this child's env.
@@ -46,14 +89,35 @@ def configure(profile):
         os.environ[name] = str(profile)
     os.environ["GLOG_minloglevel"] = "3"
     os.environ["GLOG_logtostderr"] = "1"
-    # Do not modify any existing user dictionary or preference file.
-    for name, patch in (
-        ("default", "  schema_list:\n    - schema: pinyin_simp\n"),
-        ("pinyin_simp", '  "translator/enable_user_dict": false\n'),
+    candidate_count, user_dict = _ui_prefs(profile)
+    # Configure horizontal multi-candidate layout & local user frequency learning.
+    changed = False
+    for name, body in (
+        ("default", (
+            "patch:\n"
+            "  schema_list:\n"
+            "    - schema: pinyin_simp\n"
+            f"  menu/page_size: {candidate_count}\n"
+        )),
+        ("PIME", (
+            "patch:\n"
+            "  style/horizontal: true\n"
+            f"  style/candidate_per_row: {candidate_count}\n"
+            '  style/font_face: "Microsoft YaHei UI"\n'
+            "  style/font_point: 13\n"
+            "  style/candidate_use_cursor: true\n"
+        )),
+        ("pinyin_simp", (
+            "patch:\n"
+            f'  "translator/enable_user_dict": {"true" if user_dict else "false"}\n'
+        )),
     ):
-        with suppress(FileExistsError):
-            with (directory / f"{name}.custom.yaml").open("x", encoding="utf-8") as out:
-                out.write("patch:\n" + patch)
+        changed |= _write_managed_yaml(directory / f"{name}.custom.yaml", body)
+    if changed:
+        # Trigger Rime re-deploy of compiled schema/config while preserving userdb.
+        for compiled in ("default.yaml", "PIME.yaml", "pinyin_simp.schema.yaml", "pinyin_simp.prism.bin"):
+            with suppress(OSError):
+                (directory / compiled).unlink()
 
     sys.path.insert(0, str(BASE))
     from input_methods.mix_translation.mix_control import follow

@@ -100,7 +100,8 @@ def files():
         name = "python/input_methods/rime/data/" + path
         items[name] = CACHE / name
     for path in ("ime.json", "translation_ime.py", "focus.py", "ime_draft.py", "icon.ico",
-                 "java_preview.py", "preview_window.py", "mix_control.py", "ime_commands.py", "protocol.py"):
+                 "java_preview.py", "preview_window.py", "mix_control.py", "ime_commands.py",
+                 "mix_theme.py", "gdiplus_hud.py", "candidate_window.py", "protocol.py"):
         items[PLUGIN + "/" + path] = CACHE / PLUGIN / path
     items["python/server.py"] = HERE / "server.py"
     items["python/mix_start.py"] = HERE / "mix_start.py"

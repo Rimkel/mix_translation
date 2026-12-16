@@ -112,6 +112,21 @@ class SmartSession(QObject):
             cancel = dialog.addButton("取消", QMessageBox.ButtonRole.RejectRole)
             dialog.setDefaultButton(cancel)
             dialog.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+            try:
+                from integration.branding import app_icon
+                from interaction.ime.pime.mix_theme import palette
+                cfg = self.settings()
+                pal = palette(cfg.get("theme", "ink_jade"), cfg.get("color_mode", "dark"))
+                dialog.setWindowIcon(app_icon())
+                dialog.setStyleSheet(
+                    f"QMessageBox {{background:{pal['canvas']};color:{pal['text']};font-family:'Microsoft YaHei UI';}}"
+                    f"QLabel {{color:{pal['text']};background:transparent;}}"
+                    f"QPushButton {{padding:7px 16px;border-radius:8px;background:{pal['card']};color:{pal['text']};"
+                    f"border:1px solid {pal['border']};font-weight:600;}}"
+                    f"QPushButton:hover {{border-color:{pal['accent']};color:{pal['accent']};}}"
+                )
+            except Exception:
+                pass
 
             def finish(_):
                 if self._dialog is dialog:
@@ -197,8 +212,16 @@ class SmartSession(QObject):
         from desktop_interaction.feed_window import FeedWindow
         self._service = dict(service)
         settings = dict(self.settings())
-        window = self._window = FeedWindow(self._session, service["url"] + "/translations",
-                                         region=self._region)
+        theme = settings.get("theme", "ink_jade")
+        color_mode = settings.get("color_mode", "dark")
+        self._active_theme = (theme, color_mode)
+        window = self._window = FeedWindow(
+            self._session,
+            service["url"] + "/translations",
+            region=self._region,
+            theme=theme,
+            color_mode=color_mode,
+        )
         window.overlay.setWindowOpacity(settings["opacity"] / 100)
         self._window_error = ""
         window.failed.connect(self._display_failed)
@@ -262,7 +285,12 @@ class SmartSession(QObject):
                 or (state in ("starting", "paused") and time.monotonic() >= self._deadline)):
             self._fail("公屏采集或翻译中断，请检查识别模型和服务后重试")
             return
-        self._window.overlay.setWindowOpacity(self.settings()["opacity"] / 100)
+        cfg = self.settings()
+        self._window.overlay.setWindowOpacity(cfg["opacity"] / 100)
+        theme_key = (cfg.get("theme", "ink_jade"), cfg.get("color_mode", "dark"))
+        if getattr(self, "_active_theme", None) != theme_key:
+            self._active_theme = theme_key
+            self._window.apply_theme(*theme_key)
         if state == "capturing":
             self._window.capture_notice = ""
             self._publish("capturing", "采集中")

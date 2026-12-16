@@ -66,14 +66,23 @@ def prepare():
     profile = RUNTIME / "profile/PIME/Rime"
     profile.mkdir(parents=True, exist_ok=True)
     (profile / "default.custom.yaml").write_text(
-        'patch:\n  schema_list:\n    - schema: pinyin_simp\n', encoding="utf-8")
+        "# mix-managed\npatch:\n  schema_list:\n    - schema: pinyin_simp\n  menu/page_size: 7\n",
+        encoding="utf-8",
+    )
+    (profile / "PIME.custom.yaml").write_text(
+        '# mix-managed\npatch:\n  style/horizontal: true\n  style/candidate_per_row: 7\n'
+        '  style/font_face: "Microsoft YaHei UI"\n  style/font_point: 13\n  style/candidate_use_cursor: true\n',
+        encoding="utf-8",
+    )
     plugin = PYTHON / "input_methods/mix_translation"
     plugin.mkdir(exist_ok=True)
-    for name in ("ime.json", "translation_ime.py", "focus.py", "java_preview.py", "preview_window.py", "mix_control.py", "ime_commands.py"):
+    for name in ("ime.json", "translation_ime.py", "focus.py", "java_preview.py", "preview_window.py",
+                 "mix_control.py", "ime_commands.py", "mix_theme.py", "gdiplus_hud.py", "candidate_window.py"):
         copyfile(ROOT / "ime/pime" / name, plugin / name)
     for name in ("ime_draft.py", "protocol.py"):
         copyfile(ROOT / "src/desktop_interaction" / name, plugin / name)
-    copyfile(RIME / "icon.ico", plugin / "icon.ico")
+    custom_icon = ROOT / "ime/pime/icon.ico"
+    copyfile(custom_icon if custom_icon.is_file() else (RIME / "icon.ico"), plugin / "icon.ico")
     print("Local PIME + Rime runtime ready:", RUNTIME)
 
 

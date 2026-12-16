@@ -77,16 +77,19 @@ def build(release, ocr=False):
     subprocess.run([jlink, "--add-modules", "java.se,jdk.httpserver,jdk.crypto.ec,jdk.unsupported,jdk.management,jdk.zipfs",
                     "--no-header-files", "--no-man-pages", "--strip-debug", "--output", root / "jre"], check=True)
     shutil.copy2(BASE / "agent-java/target/agent-java-0.1.0.jar", root / "agent.jar")
-    for module in ("__init__", "capture_bridge", "desktop_ipc", "desktop_settings", "manager",
+    for module in ("__init__", "branding", "capture_bridge", "desktop_ipc", "desktop_settings", "manager",
                    "native_session", "service", "settings_window", "smart", "hotkeys", "startup", "tray"):
         (root / "integration").mkdir(exist_ok=True)
         shutil.copy2(BASE / f"integration/{module}.py", root / "integration")
     for folder in ("interaction/src/desktop_interaction", "interaction/ime/pime"):
         (root / folder).mkdir(exist_ok=True, parents=True)
         for source in (BASE / folder).glob("*.py"):
-            if folder.endswith("pime") and source.name != "mix_control.py":
+            if folder.endswith("pime") and source.name not in ("mix_control.py", "mix_theme.py"):
                 continue
             shutil.copy2(source, root / folder)
+    brand_ico = BASE / "interaction/ime/pime/icon.ico"
+    if brand_ico.is_file():
+        shutil.copy2(brand_ico, root / "interaction/ime/pime/icon.ico")
     if ocr:
         from integration.ocr_bundle import build_ocr
         build_ocr(root, copy_runtime)

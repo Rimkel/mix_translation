@@ -6,13 +6,123 @@ timer is not the placement safety boundary.
 """
 import copy
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QFrame, QLabel, QListWidget, QPushButton, QSizeGrip, QVBoxLayout
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QPushButton,
+    QSizeGrip,
+    QStyledItemDelegate,
+    QVBoxLayout,
+)
+
+_FALLBACK_PALETTE = {
+    "name": "ink_jade",
+    "mode": "dark",
+    "canvas": "#0F141B",
+    "card": "#17202B",
+    "border": "#263242",
+    "rim_rgb": (255, 255, 255),
+    "rim_alpha": 28,
+    "accent": "#14B8A6",
+    "accent_hover": "#2DD4BF",
+    "accent_soft": "#103536",
+    "accent_text": "#041614",
+    "quick": "#38BDF8",
+    "smart": "#F59E0B",
+    "danger": "#F43F5E",
+    "text": "#F1F5F9",
+    "text_secondary": "#94A3B8",
+    "text_muted": "#64748B",
+}
+
+_LANG_COLORS = {
+    "英语": ("#38BDF8", "#102C3D"),
+    "日语": ("#F472B6", "#38182C"),
+    "韩语": ("#A78BFA", "#241D3D"),
+    "中文": ("#2DD4BF", "#0E3331"),
+    "公屏": ("#94A3B8", "#1E293B"),
+}
+
+
+def _resolve_palette(theme="ink_jade", color_mode="dark"):
+    try:
+        from interaction.ime.pime.mix_theme import palette
+        return palette(theme, color_mode)
+    except Exception:
+        return dict(_FALLBACK_PALETTE)
+
+
+class _MessageCardDelegate(QStyledItemDelegate):
+    """Render each translated chat line as a clean frosted bubble with a language pill."""
+
+    def __init__(self, parent, get_palette):
+        super().__init__(parent)
+        self._get_palette = get_palette
+
+    def _split_badge(self, text: str):
+        for tag in ("英语", "日语", "韩语", "中文", "公屏"):
+            prefix = tag + "   "
+            if text.startswith(prefix):
+                return tag, text[len(prefix):]
+        return None, text
+
+    def sizeHint(self, option, index):
+        text = index.data(Qt.ItemDataRole.DisplayRole) or ""
+        badge, body = self._split_badge(text)
+        width = max(220, option.rect.width() - 28)
+        font = QFont("Microsoft YaHei UI", 10)
+        fm = QFontMetrics(font)
+        content_w = width - (52 if badge else 18)
+        bounds = fm.boundingRect(0, 0, max(120, content_w), 2000,
+                                 Qt.TextFlag.TextWordWrap, body)
+        return QSize(option.rect.width(), max(38, bounds.height() + 20))
+
+    def paint(self, painter, option, index):
+        pal = self._get_palette()
+        text = index.data(Qt.ItemDataRole.DisplayRole) or ""
+        badge, body = self._split_badge(text)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        card = QRectF(option.rect.adjusted(4, 3, -4, -3))
+        card_bg = QColor(pal["card"])
+        card_bg.setAlpha(208 if pal["mode"] == "dark" else 235)
+        painter.setBrush(card_bg)
+        border = QColor(pal["border"])
+        border.setAlpha(155)
+        painter.setPen(QPen(border, 1.0))
+        painter.drawRoundedRect(card, 9.0, 9.0)
+
+        x = card.left() + 10.0
+        top = card.top() + 8.0
+        if badge:
+            fg_hex, bg_hex = _LANG_COLORS.get(badge, (pal["accent"], pal["accent_soft"]))
+            pill = QRectF(x, top + 1.0, 34.0, 20.0)
+            painter.setBrush(QColor(bg_hex))
+            painter.setPen(QPen(QColor(fg_hex), 0.9))
+            painter.drawRoundedRect(pill, 6.0, 6.0)
+            badge_font = QFont("Microsoft YaHei UI", 8)
+            badge_font.setBold(True)
+            painter.setFont(badge_font)
+            painter.setPen(QColor(fg_hex))
+            painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, badge)
+            x += 42.0
+
+        body_font = QFont("Microsoft YaHei UI", 10)
+        painter.setFont(body_font)
+        painter.setPen(QColor(pal["text"]))
+        text_rect = QRectF(x, top, max(60.0, card.right() - x - 10.0), card.height() - 14.0)
+        painter.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, body)
+        painter.restore()
 
 
 class _OverlaySizeGrip(QSizeGrip):
     """Route a user resize through the overlay's before-move capture guard."""
+
     def __init__(self, overlay):
         super().__init__(overlay)
         self.overlay = overlay
@@ -29,8 +139,10 @@ class _OverlaySizeGrip(QSizeGrip):
         if self._resize_start is not None and event.buttons() & Qt.MouseButton.LeftButton:
             start, size = self._resize_start
             delta = event.globalPosition().toPoint() - start
-            self.overlay.resize(max(self.overlay.minimumWidth(), size.width() + delta.x()),
-                                max(self.overlay.minimumHeight(), size.height() + delta.y()))
+            self.overlay.resize(
+                max(self.overlay.minimumWidth(), size.width() + delta.x()),
+                max(self.overlay.minimumHeight(), size.height() + delta.y()),
+            )
             event.accept()
         else:
             super().mouseMoveEvent(event)
@@ -44,7 +156,7 @@ class TranslationOverlay(QFrame):
     candidate_selected = Signal(dict)
     geometry_changed = Signal()
 
-    def __init__(self):
+    def __init__(self, *, theme="ink_jade", color_mode="dark"):
         super().__init__()
         self._capture_regions = []
         self._display_requested = False
@@ -53,44 +165,88 @@ class TranslationOverlay(QFrame):
         self._interactive = False
         self._drag = None
         self._candidate_data = []
+        self._theme = theme
+        self._color_mode = color_mode
+        self._pal = _resolve_palette(theme, color_mode)
+
         self.setWindowTitle("译文悬浮窗 · 默认穿透")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint |
-                            Qt.WindowType.WindowStaysOnTopHint |
-                            Qt.WindowType.WindowDoesNotAcceptFocus |
-                            Qt.WindowType.WindowTransparentForInput)
-        self.setStyleSheet("QFrame {border:0;} "
-                           "QLabel,QListWidget {color:#e1efff; background:transparent; border:0;} "
-                           "QPushButton {background:#285b85;color:white;padding:7px;}")
+        self.setWindowFlags(
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+            | Qt.WindowType.WindowTransparentForInput
+        )
+
         layout = QVBoxLayout(self)
-        self.title = QLabel("译文 · 穿透显示")
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(6)
+
+        header = QHBoxLayout()
+        header.setSpacing(8)
+        self._dot = QLabel("●")
+        self._dot.setFixedWidth(12)
+        self._dot.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        header.addWidget(self._dot)
+        self.title = QLabel("公屏译文 · 穿透显示")
         self.title.setWordWrap(True)
-        self.title.setFixedHeight(40)
+        self.title.setFixedHeight(34)
         # A passive title must pass its mouse events to the frame's drag handler.
         self.title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.title.setAccessibleName("悬浮窗拖动标题")
-        layout.addWidget(self.title)
+        header.addWidget(self.title, 1)
+        layout.addLayout(header)
+
         self.messages = QListWidget()
         self.messages.setWordWrap(True)
         self.messages.setMinimumHeight(64)
-        layout.addWidget(self.messages)
+        self.messages.setSpacing(2)
+        self.messages.setItemDelegate(_MessageCardDelegate(self.messages, lambda: self._pal))
+        layout.addWidget(self.messages, 1)
+
         self.candidates = QListWidget()
         self.candidates.setAccessibleName("翻译目标候选")
         self.candidates.setMaximumHeight(110)
         self.candidates.setMinimumHeight(70)
         self.candidates.hide()
         layout.addWidget(self.candidates)
+
         self.choose = QPushButton("使用候选（返回输入框后再次按热键）")
+        self.choose.setCursor(Qt.CursorShape.PointingHandCursor)
         self.choose.clicked.connect(self._choose)
         self.choose.hide()
         layout.addWidget(self.choose)
+
         self.grip = _OverlaySizeGrip(self)
         self.grip.setAccessibleName("悬浮窗缩放手柄")
         self.grip.hide()
         layout.addWidget(self.grip, alignment=Qt.AlignmentFlag.AlignRight)
+
+        self.apply_theme(theme, color_mode)
         self.setMinimumSize(340, 320)
         self.resize(380, 340)
+
+    def apply_theme(self, theme="ink_jade", color_mode="dark"):
+        self._theme, self._color_mode = theme, color_mode
+        self._pal = _resolve_palette(theme, color_mode)
+        pal = self._pal
+        dot_color = pal["smart"] if self._interactive else pal["accent"]
+        self._dot.setStyleSheet(f"color:{dot_color};font-size:11px;background:transparent;")
+        self.setStyleSheet(f"""
+            QFrame {{border:0; font-family:'Microsoft YaHei UI';}}
+            QLabel {{color:{pal['text_secondary']}; font-size:12.5px; font-weight:600; background:transparent; border:0;}}
+            QListWidget {{color:{pal['text']}; background:transparent; border:0; outline:0;}}
+            QListWidget::item:selected {{background:{pal['accent_soft']}; color:{pal['accent']}; border-radius:8px;}}
+            QPushButton {{background:{pal['accent']}; color:{pal['accent_text']}; border:none; border-radius:8px; padding:7px 12px; font-weight:700;}}
+            QPushButton:hover {{background:{pal['accent_hover']};}}
+            QScrollBar:vertical {{width:6px; background:transparent;}}
+            QScrollBar::handle:vertical {{background:{pal['border']}; border-radius:3px; min-height:24px;}}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{height:0;}}
+        """)
+        self.messages.viewport().update()
+        self.update()
 
     @property
     def is_interactive(self):
@@ -98,12 +254,27 @@ class TranslationOverlay(QFrame):
 
     def paintEvent(self, event):
         # A translucent top-level QWidget does not reliably paint stylesheet
-        # backgrounds on Windows. Paint one alpha layer explicitly instead.
+        # backgrounds on Windows. Paint one layered frosted surface explicitly.
+        pal = self._pal
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(17, 25, 38, 210))
-        painter.drawRoundedRect(self.rect(), 12, 12)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
+
+        bg = QColor(pal["canvas"])
+        bg.setAlpha(210 if pal["mode"] == "dark" else 238)
+        painter.setBrush(bg)
+        border_color = QColor(pal["smart"] if self._interactive else pal["border"])
+        border_color.setAlpha(230 if self._interactive else 190)
+        painter.setPen(QPen(border_color, 1.6 if self._interactive else 1.0))
+        painter.drawRoundedRect(rect, 13.0, 13.0)
+
+        # Subtle top inner rim light for Fluent glass depth.
+        rim_r, rim_g, rim_b = pal.get("rim_rgb", (255, 255, 255))
+        rim = QColor(rim_r, rim_g, rim_b, pal.get("rim_alpha", 28))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(rim, 1.0))
+        painter.drawRoundedRect(rect.adjusted(1.0, 1.0, -1.0, -1.0), 12.0, 12.0)
+
         painter.end()
         super().paintEvent(event)
 
@@ -117,14 +288,18 @@ class TranslationOverlay(QFrame):
             # tools and the taskbar while the user explicitly edits its layout.
             flags |= Qt.WindowType.Window
         else:
-            flags |= (Qt.WindowType.Tool | Qt.WindowType.WindowTransparentForInput |
-                      Qt.WindowType.WindowDoesNotAcceptFocus)
+            flags |= (
+                Qt.WindowType.Tool
+                | Qt.WindowType.WindowTransparentForInput
+                | Qt.WindowType.WindowDoesNotAcceptFocus
+            )
         self.setWindowFlags(flags)
         self.setGeometry(geometry)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setWindowTitle("译文悬浮窗 · 交互模式" if enabled else "译文悬浮窗 · 默认穿透")
-        self.title.setText("译文 · 交互模式：拖动标题，右下角调整大小" if enabled else "译文 · 穿透显示")
+        self.title.setText("公屏译文 · 交互模式：拖动标题，右下角缩放" if enabled else "公屏译文 · 穿透显示")
         self.grip.setVisible(enabled)
+        self.apply_theme(self._theme, self._color_mode)
         self.show()
 
     def set_capture_regions(self, regions):
@@ -216,18 +391,28 @@ class TranslationOverlay(QFrame):
 
     def state_snapshot(self):
         geometry = self.frameGeometry()
-        return {"geometry": {"x": geometry.x(), "y": geometry.y(),
-                             "width": geometry.width(), "height": geometry.height()},
-                "visible": self.isVisible(), "interactive": self._interactive,
-                "safe": not self._overlaps_capture(), "overlap": self._overlaps_capture(),
-                "placement_hidden": self._placement_hidden,
-                "display_requested": self._display_requested,
-                "transparent_input": bool(self.windowFlags() & Qt.WindowType.WindowTransparentForInput),
-                "no_focus": bool(self.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus),
-                "messages": [self.messages.item(i).text() for i in range(self.messages.count())],
-                "candidates": copy.deepcopy(self._candidate_data),
-                "capture_regions": [{"x": r.x(), "y": r.y(), "width": r.width(), "height": r.height()}
-                                    for r in self._capture_regions]}
+        return {
+            "geometry": {
+                "x": geometry.x(),
+                "y": geometry.y(),
+                "width": geometry.width(),
+                "height": geometry.height(),
+            },
+            "visible": self.isVisible(),
+            "interactive": self._interactive,
+            "safe": not self._overlaps_capture(),
+            "overlap": self._overlaps_capture(),
+            "placement_hidden": self._placement_hidden,
+            "display_requested": self._display_requested,
+            "transparent_input": bool(self.windowFlags() & Qt.WindowType.WindowTransparentForInput),
+            "no_focus": bool(self.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus),
+            "messages": [self.messages.item(i).text() for i in range(self.messages.count())],
+            "candidates": copy.deepcopy(self._candidate_data),
+            "capture_regions": [
+                {"x": r.x(), "y": r.y(), "width": r.width(), "height": r.height()}
+                for r in self._capture_regions
+            ],
+        }
 
     def chat(self, event, *, compact=False, original_text=None):
         p = event["payload"]
@@ -264,7 +449,9 @@ class TranslationOverlay(QFrame):
         self._candidate_data = copy.deepcopy(candidates)
         self.candidates.clear()
         for candidate in candidates:
-            self.candidates.addItem(f"{candidate.get('author_hint') or candidate.get('message_id') or '未指定作者'} · {candidate['language']}")
+            self.candidates.addItem(
+                f"{candidate.get('author_hint') or candidate.get('message_id') or '未指定作者'} · {candidate['language']}"
+            )
         self.candidates.setVisible(bool(candidates))
         self.choose.setVisible(bool(candidates))
 
@@ -272,11 +459,16 @@ class TranslationOverlay(QFrame):
         row = self.candidates.currentRow()
         if 0 <= row < len(self._candidate_data):
             target = self._candidate_data[row]
-            self.candidate_selected.emit({"message_id": target.get("message_id"), "language": target["language"]})
+            self.candidate_selected.emit(
+                {"message_id": target.get("message_id"), "language": target["language"]}
+            )
 
     def mousePressEvent(self, event):
-        if (self._interactive and event.button() == Qt.MouseButton.LeftButton and
-                event.position().y() <= self.title.geometry().bottom() + 5):
+        if (
+            self._interactive
+            and event.button() == Qt.MouseButton.LeftButton
+            and event.position().y() <= self.title.geometry().bottom() + 10
+        ):
             self._drag = event.globalPosition().toPoint() - self.pos()
         super().mousePressEvent(event)
 
