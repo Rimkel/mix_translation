@@ -292,7 +292,7 @@ def show_preview(message, editor, stopped, active, shown, duration, *, theme=Non
                     raise ValueError("preview would be clipped")
                 x, y = place_near_caret(
                     editor.hwnd, surface.width, surface.height,
-                    anchor=anchor, gap=round(10 * scale) + 5, shadow_margin=round(10 * scale),
+                    anchor=anchor, shadow_margin=round(10 * scale),
                 )
                 if not surface.present(hwnd, x, y):
                     raise OSError("UpdateLayeredWindow failed")

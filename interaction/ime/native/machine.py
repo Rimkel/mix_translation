@@ -145,10 +145,7 @@ def update(expected):
     package.verify(manifest, expected)
     new = json.loads(manifest.read_text("utf-8"))
     allowed = {package.EDITOR, package.BRANDING, "python/server.py", "python/mix_start.py",
-               *(package.PLUGIN + "/" + n for n in ("focus.py", "translation_ime.py", "ime_draft.py",
-                                                    "java_preview.py", "preview_window.py", "mix_control.py",
-                                                    "ime_commands.py", "mix_theme.py", "gdiplus_hud.py",
-                                                    "candidate_window.py", "icon.ico", "protocol.py"))}
+               *(package.PLUGIN + "/" + n for n in package.PLUGIN_FILES)}
     if not isinstance(new, dict) or (set(old) - set(new)) or any(
         k not in allowed and (k not in old or old[k] != v) for k, v in new.items()
     ):

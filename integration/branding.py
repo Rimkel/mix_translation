@@ -23,6 +23,9 @@ from PySide6.QtGui import (
 )
 
 ICO_SIZES = (16, 24, 32, 48, 64, 256)
+# PIME requests LoadImageW(..., 0, 0, LR_LOADFROMFILE), which takes the
+# first ICO frame. Supply a high-resolution source for scaled taskbars.
+MODE_SIZES = (64, 16, 20, 24, 28, 32, 40, 48, 96, 128, 256)
 
 
 def _squircle_path(rect: QRectF, radius_ratio: float = 0.24) -> QPainterPath:
@@ -33,12 +36,16 @@ def _squircle_path(rect: QRectF, radius_ratio: float = 0.24) -> QPainterPath:
     return path
 
 
-def render_icon_image(size: int, *, status: str | None = None) -> QImage:
-    """Render Icon A (Jade Glass Prism 'M') at the requested pixel size.
+def render_icon_image(size: int, *, status: str | None = None, mode: str | None = None,
+                      full: bool = False, caps: bool = False) -> QImage:
+    """Render the Mix 'M' or one of PIME's input mode indicators.
 
     status: None (default), 'capturing' (emerald live dot), 'paused' (amber dot),
             or 'error' (coral dot).
+    mode: None (brand mark), 'chi' (中) or 'eng' (EN).
     """
+    if mode not in (None, "chi", "eng"):
+        raise ValueError("Unknown input mode")
     # Super-sample small icons for razor-sharp edges down to 16x16.
     scale = 4 if size <= 64 else 2
     canvas = size * scale
@@ -62,7 +69,7 @@ def render_icon_image(size: int, *, status: str | None = None) -> QImage:
     bg_grad.setColorAt(1.0, QColor("#0A2B2A"))
     p.fillPath(bg_path, bg_grad)
 
-    # Subtle ambient internal glow behind the M prism.
+    # Subtle ambient internal glow behind the symbol.
     p.save()
     p.setClipPath(bg_path)
     glow_left = QRadialGradient(34.0, 56.0, 44.0)
@@ -97,6 +104,35 @@ def render_icon_image(size: int, *, status: str | None = None) -> QImage:
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(_squircle_path(rim_rect, 0.245))
 
+    if mode is None:
+        _paint_mark(p, size)
+    else:
+        _paint_mode(p, size, mode, full, caps)
+
+    # Optional live tray status badge in bottom-right corner.
+    if status in ("capturing", "paused", "error"):
+        dot_colors = {
+            "capturing": QColor("#22C55E"),
+            "paused": QColor("#F59E0B"),
+            "error": QColor("#F43F5E"),
+        }
+        center = QPointF(81.0, 81.0)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#0B1620"))
+        p.drawEllipse(center, 17.5, 17.5)
+        p.setBrush(dot_colors[status])
+        p.drawEllipse(center, 12.0, 12.0)
+
+    p.end()
+    return img.scaled(
+        size,
+        size,
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+
+
+def _paint_mark(p: QPainter, size: int) -> None:
     # 3. Sculptural frosted-glass "M" formed by two symmetrical overlapping ribbons.
     # Use thicker stroke at 16-24px so the silhouette stays razor-sharp in the tray.
     stroke = 13.8 if size <= 24 else 11.4
@@ -171,28 +207,46 @@ def render_icon_image(size: int, *, status: str | None = None) -> QImage:
         p.setPen(QPen(QColor(255, 255, 255, 95), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawPath(spec_r)
 
-    # 4. Optional live tray status badge in bottom-right corner.
-    if status in ("capturing", "paused", "error"):
-        dot_colors = {
-            "capturing": QColor("#22C55E"),
-            "paused": QColor("#F59E0B"),
-            "error": QColor("#F43F5E"),
-        }
-        center = QPointF(81.0, 81.0)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#0B1620"))
-        p.drawEllipse(center, 17.5, 17.5)
-        p.setBrush(dot_colors[status])
-        p.drawEllipse(center, 12.0, 12.0)
 
-    p.end()
-
-    return img.scaled(
-        size,
-        size,
-        Qt.AspectRatioMode.IgnoreAspectRatio,
-        Qt.TransformationMode.SmoothTransformation,
-    )
+def _paint_mode(p: QPainter, size: int, mode: str, full: bool, caps: bool) -> None:
+    """Hand-drawn strokes keep the indicators legible without a font dependency."""
+    p.save()
+    if full:
+        p.translate(0, 3)
+        p.scale(1, 0.86)
+    glyph = QPainterPath()
+    if mode == "chi":
+        glyph.addRect(QRectF(24, 33, 52, 29))
+        glyph.moveTo(50, 21)
+        glyph.lineTo(50, 79)
+        width = 11 if size <= 24 else 9.5
+    else:
+        glyph.moveTo(42, 29)
+        glyph.lineTo(21, 29)
+        glyph.lineTo(21, 71)
+        glyph.lineTo(42, 71)
+        glyph.moveTo(21, 50)
+        glyph.lineTo(39, 50)
+        glyph.moveTo(57, 71)
+        glyph.lineTo(57, 29)
+        glyph.lineTo(79, 71)
+        glyph.lineTo(79, 29)
+        width = 9 if size <= 24 else 8
+    ink = QLinearGradient(20, 25, 82, 75)
+    ink.setColorAt(0, QColor("#7CFCEB"))
+    ink.setColorAt(0.42, QColor("#2DD4BF"))
+    ink.setColorAt(0.64, QColor("#7DE8FF"))
+    ink.setColorAt(1, QColor("#38BDF8"))
+    p.setPen(QPen(ink, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    p.drawPath(glyph)
+    p.restore()
+    if full:
+        p.setPen(QPen(QColor("#7DE8FF"), 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(32, 83), QPointF(68, 83))
+    if caps:
+        p.setPen(QPen(QColor("#0B1620"), 3))
+        p.setBrush(QColor("#FBBF24"))
+        p.drawEllipse(QPointF(82, 16), 9, 9)
 
 
 def app_icon(*, status: str | None = None) -> QIcon:
@@ -212,9 +266,10 @@ def _png_bytes(image: QImage) -> bytes:
     return bytes(buf)
 
 
-def build_ico(destination: Path, sizes: tuple[int, ...] = ICO_SIZES) -> Path:
+def build_ico(destination: Path, sizes: tuple[int, ...] = ICO_SIZES, *, mode: str | None = None,
+              full: bool = False, caps: bool = False) -> Path:
     """Write a standard multi-resolution Windows ICO containing PNG frames."""
-    frames = [(sz, _png_bytes(render_icon_image(sz))) for sz in sizes]
+    frames = [(sz, _png_bytes(render_icon_image(sz, mode=mode, full=full, caps=caps))) for sz in sizes]
     out = BytesIO()
     # ICONDIR header: reserved=0, type=1 (ICO), count=len(frames)
     out.write(struct.pack("<HHH", 0, 1, len(frames)))
@@ -237,6 +292,12 @@ def main():
     target = Path(__file__).resolve().parents[1] / "interaction/ime/pime/icon.ico"
     build_ico(target)
     print("Generated Mix Icon A:", target, target.stat().st_size, "bytes")
+    for lang in ("chi", "eng"):
+        for shape in ("half", "full"):
+            for caps in ("off", "on"):
+                path = target.with_name(f"mode_{lang}_{shape}_caps{caps}.ico")
+                build_ico(path, MODE_SIZES, mode=lang, full=shape == "full", caps=caps == "on")
+                print("Generated Mix mode icon:", path)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ import threading
 from time import monotonic
 
 from .gdiplus_hud import (
+    CARET_GAP,
     FontSet,
     LayeredSurface,
     caret_cache,
@@ -47,6 +48,7 @@ def render_candidate_surface(
     color_mode: str = "dark",
     scale: float = 1.0,
     max_width: int = 860,
+    space_below: int | None = None,
 ) -> LayeredSurface:
     """Render a horizontal glassmorphic candidate bar into a LayeredSurface."""
     pal = palette(theme, color_mode)
@@ -98,14 +100,24 @@ def render_candidate_surface(
 
         top_row_w = badge_pill_w + (round(10 * s) + head_w if header_text else 0)
         inner_w = max(top_row_w, cands_total_w, round(180 * s))
-        inner_w = min(inner_w, max(round(240 * s), max_width - 2 * (margin + pad_x)))
+        width_limit = max(round(240 * s), max_width - 2 * (margin + pad_x))
+        inner_w = min(inner_w, width_limit)
 
         top_row_h = max(badge_pill_h, head_h)
         cand_row_h = max((item[6] for item in cand_items), default=round(28 * s))
         divider_gap = round(7 * s)
 
-        card_w = inner_w + 2 * pad_x
         card_h = pad_y + top_row_h + divider_gap + 1 + divider_gap + cand_row_h + pad_y
+        # Near the taskbar keep the same badge, spelling, and candidate
+        # numbers in one row. Never shorten the draft or drop words to fit.
+        inline_offset = top_row_w + 2 * divider_gap + 1
+        inline_h = max(top_row_h, cand_row_h) + round(10 * s)
+        inline = (space_below is not None and inline_h <= space_below < card_h
+                  and inline_offset + cands_total_w <= width_limit)
+        if inline:
+            inner_w = inline_offset + cands_total_w
+            card_h = inline_h
+        card_w = inner_w + 2 * pad_x
         surf_w = int(card_w + 2 * margin)
         surf_h = int(card_h + 2 * margin)
 
@@ -132,7 +144,7 @@ def render_candidate_surface(
             b_bg, b_fg = pal["accent_soft"], pal["accent"]
 
         x0 = margin + pad_x
-        y_top = margin + pad_y
+        y_top = margin + ((card_h - top_row_h) / 2 if inline else pad_y)
 
         # Top row: mode badge pill + preedit/draft text.
         badge_y = y_top + (top_row_h - badge_pill_h) / 2.0
@@ -153,12 +165,16 @@ def render_candidate_surface(
             )
 
         # Hairline divider.
-        div_y = y_top + top_row_h + divider_gap
-        surface.draw_line(x0, div_y, x0 + inner_w, div_y, argb(pal["border"], 150), 1.0)
-
-        # Bottom row: horizontal candidates.
-        cy = div_y + 1 + divider_gap
-        cx = x0
+        if inline:
+            div_x = x0 + top_row_w + divider_gap
+            surface.draw_line(div_x, y_top, div_x, y_top + top_row_h, argb(pal["border"], 150), 1.0)
+            cy = margin + (card_h - cand_row_h) / 2
+            cx = x0 + inline_offset
+        else:
+            div_y = y_top + top_row_h + divider_gap
+            surface.draw_line(x0, div_y, x0 + inner_w, div_y, argb(pal["border"], 150), 1.0)
+            cy = div_y + 1 + divider_gap
+            cx = x0
         right_limit = x0 + inner_w - (arrow_w + round(8 * s) if show_arrows else 0)
         for idx, num, word, nw, ww, item_w, item_h in cand_items:
             if cx + item_w > right_limit + 2 and idx > 0:
@@ -252,6 +268,8 @@ class _Frame:
         self.done = threading.Event()
         self.visible = False
         self.placement = None
+        self.continuation = None
+        self.retry_at = None
 
     def active(self):
         from .focus import current_target
@@ -334,6 +352,12 @@ class CandidateHud:
             if previous is not None:
                 if previous.until is None and "label" in frame.content:
                     return False
+                # A slow typist can outlive the short accessibility cache.
+                # Reuse only the visible composition's geometry, never carry
+                # it past a hide, a notice or an editor/focus change.
+                if (previous.visible and previous.placement and previous.until is None
+                        and frame.until is None and frame.editor == previous.editor):
+                    frame.continuation = previous.placement[3]
                 previous.done.set()
             self._frame = frame
             start = not self._started
@@ -405,15 +429,40 @@ class CandidateHud:
         elif frame.placement:
             width, height, margin, before = frame.placement
             anchor = caret_cache.read(frame.editor)
+            if frame.retry_at and monotonic() >= frame.retry_at:
+                # Some Chromium providers publish layout only after a second
+                # frame. Retry once after typing stops, never poll the app.
+                frame.retry_at = None
+                user.SetTimer(parent, _TIMER_FOCUS, 80, None)
+                caret_cache.request(frame.editor)
             if anchor and anchor != before:
                 try:
-                    x, y = place_near_caret(frame.editor.hwnd, width, height, anchor=anchor,
-                                            gap=margin + 5, shadow_margin=margin)
-                    if frame is self._frame and frame.active():
-                        user.SetWindowPos(parent, None, x, y, 0, 0, 0x0015)  # no activate, resize or reorder
+                    hwnd = frame.editor.hwnd
+                    if frame.until is None and (not before or anchor[2] != before[2]):
+                        # A resolved line may need a different row count than
+                        # the provisional position. Keep the old paint on error.
+                        area, scale = monitor_metrics(hwnd, anchor)
+                        with self._candidates(frame, area, scale, anchor) as surface:
+                            x, y = place_near_caret(hwnd, surface.width, surface.height,
+                                                    anchor=anchor, shadow_margin=margin)
+                            if (frame is self._frame and frame.active()
+                                    and surface.present(parent.value, x, y)):
+                                frame.placement = (surface.width, surface.height, margin, anchor)
+                        return
+                    x, y = place_near_caret(hwnd, width, height, anchor=anchor, shadow_margin=margin)
+                    if (frame is self._frame and frame.active()
+                            and user.SetWindowPos(parent, None, x, y, 0, 0, 0x0015)):
                         frame.placement = (width, height, margin, anchor)
-                except OSError:
+                except Exception:
+                    # Keep this confirmed frame and the focus watchdog alive.
                     pass
+
+    @staticmethod
+    def _candidates(frame, area, scale, anchor):
+        return render_candidate_surface(
+            **frame.content, scale=scale, max_width=area.right - area.left - 32,
+            space_below=area.bottom - anchor[2] - CARET_GAP if anchor else None,
+        )
 
     def _render(self, user, parent):
         with self._lock:
@@ -432,12 +481,12 @@ class CandidateHud:
             hwnd = frame.editor.hwnd
             # All geometry is in the renderer's per-monitor DPI context.
             anchor, refine = editor_anchor(frame.editor)
-            area, scale = monitor_metrics(hwnd)
+            if refine and not anchor:
+                anchor = frame.continuation
+            area, scale = monitor_metrics(hwnd, anchor)
             if frame.until is None:
                 margin = round(8 * scale)
-                surface = render_candidate_surface(
-                    **frame.content, scale=scale, max_width=area.right - area.left - 32,
-                )
+                surface = self._candidates(frame, area, scale, anchor)
             elif "message" in frame.content:
                 from .preview_window import render_preview_surface
                 margin = round(10 * scale)
@@ -451,13 +500,14 @@ class CandidateHud:
                 if surface.width > area.right - area.left or surface.height > area.bottom - area.top:
                     return
                 x, y = place_near_caret(hwnd, surface.width, surface.height,
-                                        anchor=anchor, gap=margin + 5, shadow_margin=margin)
+                                        anchor=anchor, shadow_margin=margin)
                 if refine:
                     frame.placement = (surface.width, surface.height, margin, anchor)
+                    frame.retry_at = monotonic() + 0.12
                 if frame.done.is_set() or not frame.active() or not surface.present(parent.value, x, y):
                     return
                 user.ShowWindow(parent, _SW_SHOWNOACTIVATE)
-                if not user.IsWindowVisible(parent) or not user.SetTimer(parent, _TIMER_FOCUS, 80, None):
+                if not user.IsWindowVisible(parent) or not user.SetTimer(parent, _TIMER_FOCUS, 30 if refine else 80, None):
                     return
                 with self._lock:
                     shown = frame.visible = self._frame is frame

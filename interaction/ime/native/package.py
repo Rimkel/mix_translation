@@ -25,6 +25,18 @@ BACKENDS = [dict(name="python", command=r"python\python3\python.exe",
                  workingDir="python", params="-B -X utf8 server.py")]
 PLUGIN = "python/input_methods/mix_translation"
 ICON = PLUGIN + "/icon.ico"
+MODE_ICONS = tuple(
+    f"mode_{language}_{shape}_caps{caps}.ico"
+    for language in ("chi", "eng") for shape in ("half", "full") for caps in ("off", "on")
+)
+# Shared by prepare, packaging and the protected in-place updater. Keep
+# this allowlist explicit rather than shipping arbitrary files from a glob.
+PLUGIN_SOURCES = (
+    "ime.json", "translation_ime.py", "focus.py", "java_preview.py", "preview_window.py",
+    "mix_control.py", "ime_commands.py", "mix_theme.py", "gdiplus_hud.py",
+    "candidate_window.py", "caret_geometry.py", *MODE_ICONS,
+)
+PLUGIN_FILES = (*PLUGIN_SOURCES, "ime_draft.py", "protocol.py", "icon.ico")
 BRANDING = "MixBrand.dll"
 EDITOR = "MixEditor.exe"
 
@@ -181,9 +193,7 @@ def files():
                  "stroke.schema.yaml", "luna_pinyin.dict.yaml", "luna_pinyin.schema.yaml"):
         name = "python/input_methods/rime/data/" + path
         items[name] = CACHE / name
-    for path in ("ime.json", "translation_ime.py", "focus.py", "ime_draft.py", "icon.ico",
-                 "java_preview.py", "preview_window.py", "mix_control.py", "ime_commands.py",
-                 "mix_theme.py", "gdiplus_hud.py", "candidate_window.py", "protocol.py"):
+    for path in PLUGIN_FILES:
         items[PLUGIN + "/" + path] = CACHE / PLUGIN / path
     items["python/server.py"] = HERE / "server.py"
     items["python/mix_start.py"] = HERE / "mix_start.py"

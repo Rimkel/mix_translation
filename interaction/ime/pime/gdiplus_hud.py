@@ -18,6 +18,7 @@ _ULW_ALPHA = 2
 _AC_SRC_OVER = 0
 _AC_SRC_ALPHA = 1
 _BI_RGB = 0
+CARET_GAP = 5
 _DIB_RGB_COLORS = 0
 
 _UNIT_PIXEL = 2
@@ -154,6 +155,8 @@ def _user32():
     user.CreateWindowExW.restype = wt.HWND
     user.MonitorFromWindow.argtypes = [wt.HWND, wt.DWORD]
     user.MonitorFromWindow.restype = wt.HANDLE
+    user.MonitorFromPoint.argtypes = [wt.POINT, wt.DWORD]
+    user.MonitorFromPoint.restype = wt.HANDLE
     user.GetMonitorInfoW.argtypes = [wt.HANDLE, ct.c_void_p]
     user.GetDC.argtypes = [wt.HWND]
     user.GetDC.restype = wt.HDC
@@ -183,12 +186,13 @@ def _gdi32():
     return gdi
 
 
-def monitor_metrics(hwnd: int) -> tuple[wt.RECT, float]:
-    """Return (work_area_rect, dpi_scale) for the monitor hosting hwnd."""
+def monitor_metrics(hwnd: int, anchor=None) -> tuple[wt.RECT, float]:
+    """Pick the line's work area when the editor spans monitors."""
     user = _user32()
     target = wt.HWND(hwnd)
     info = _Monitor(ct.sizeof(_Monitor))
-    mon = user.MonitorFromWindow(target, 2)
+    mon = (user.MonitorFromPoint(wt.POINT(anchor[0], (anchor[1] + anchor[2]) // 2), 2)
+           if anchor else user.MonitorFromWindow(target, 2))
     if not mon or not user.GetMonitorInfoW(wt.HANDLE(mon), ct.byref(info)):
         raise OSError("monitor unavailable")
     dpi = user.GetDpiForWindow(target) if hasattr(user, "GetDpiForWindow") else 96
@@ -247,7 +251,7 @@ def _accessible_caret(hwnd):
                                   Variant)(table[22])
         if location(obj, *(ct.byref(n) for n in coords), Variant(vt=3)) == 0:
             x, y, w, h = (n.value for n in coords)
-            if 0 <= w <= 128 and 1 <= h <= 320:
+            if 0 < w <= 128 and 3 <= h <= 320:
                 return x, y, y + h
     finally:
         ct.WINFUNCTYPE(ct.c_ulong, ct.c_void_p)(table[2])(obj)
@@ -293,8 +297,10 @@ class _CaretCache:
                 self._active = False
 
     def _resolve(self):
-        from time import monotonic
+        from time import monotonic, sleep
         from .focus import current_target
+        from .caret_geometry import CaretProvider
+        provider = None
         initialized = False
         idle = False
         try:
@@ -313,20 +319,39 @@ class _CaretCache:
                         return
                     request, self._next = self._next, None
                 editor, started = request
+
+                def valid():
+                    return monotonic() - started <= 0.35 and current_target() == editor
+
+                # PIME applies the new composition *after* it receives our
+                # reply. Let the editor lay it out before asking for bounds.
+                sleep(max(0, started + 0.016 - monotonic()))
+                if not valid():
+                    continue
+                rect = _editor_rect(editor.hwnd)
+                if not rect:
+                    continue
+                anchor = None
                 for hwnd in dict.fromkeys((editor.focus, editor.hwnd)):
-                    if monotonic() - started > 0.35 or current_target() != editor:
+                    if not valid():
                         break
-                    anchor = _accessible_caret(hwnd)
-                    if anchor:
-                        rect = _editor_rect(editor.hwnd)
-                        x, top, bot = anchor
-                        if (rect and rect.left <= x <= rect.right and rect.top <= top < bot <= rect.bottom
-                                and monotonic() - started <= 0.35 and current_target() == editor):
-                            self._last = (editor, started, anchor)
+                    point = _accessible_caret(hwnd)
+                    if point:
+                        x, top, bot = point
+                        if rect.left <= x <= rect.right and rect.top <= top < bot <= rect.bottom:
+                            anchor = point
                             break
+                if anchor is None and valid():
+                    if provider is None:
+                        provider = CaretProvider()
+                    anchor = provider.locate(editor, rect, valid)
+                if anchor and valid():
+                    self._last = (editor, started, anchor)
         except (OSError, ValueError, AttributeError):
             pass  # A missing accessibility provider leaves the local placement intact.
         finally:
+            if provider is not None:
+                provider.close()
             if initialized:
                 ole.CoUninitialize()
             if not idle:
@@ -356,33 +381,35 @@ def place_near_caret(
     height: int,
     *,
     anchor: tuple[int, int, int] | None = None,
-    gap: int = 10,
+    gap: int = CARET_GAP,
     shadow_margin: int = 8,
     prefer_above: bool = False,
 ) -> tuple[int, int]:
-    """Position a floating HUD cleanly near the caret (or lower center of editor)."""
-    area, _ = monitor_metrics(hwnd)
+    """Fit the visible card, not the transparent DIB padding, to the work area."""
+    area, _ = monitor_metrics(hwnd, anchor)
+    card_w, card_h = width - 2 * shadow_margin, height - 2 * shadow_margin
     if anchor is not None:
-        cx, top_y, bot_y = anchor
-        x = cx - shadow_margin
-        if prefer_above:
-            y = top_y - height - gap + shadow_margin
-            if y < area.top:
-                y = bot_y + gap - shadow_margin
+        x, top_y, bot_y = anchor
+        below, above = area.bottom - bot_y, top_y - area.top
+        if below >= card_h + gap and not (prefer_above and above >= card_h + gap):
+            y = bot_y + gap
+        elif above >= card_h + gap:
+            y = top_y - card_h - gap
         else:
-            y = bot_y + gap - shadow_margin
-            if y + height > area.bottom:
-                y = top_y - height - gap + shadow_margin
+            y = bot_y if below >= above else top_y - card_h
     else:
         user = _user32()
         rect = wt.RECT()
         if not user.GetWindowRect(wt.HWND(hwnd), ct.byref(rect)):
             raise OSError("target unavailable")
-        x = (rect.left + rect.right - width) // 2
-        y = rect.bottom - height - max(24, (rect.bottom - rect.top) // 10)
-    x = max(area.left, min(x, area.right - width))
-    y = max(area.top, min(y, area.bottom - height))
-    return int(x), int(y)
+        x = (rect.left + rect.right - card_w) // 2
+        if rect.bottom + gap + card_h <= area.bottom:
+            y = rect.bottom + gap
+        else:
+            y = min(rect.bottom, area.bottom) - card_h - gap
+    x = max(area.left, min(x, area.right - card_w))
+    y = max(area.top, min(y, area.bottom - card_h))
+    return int(x - shadow_margin), int(y - shadow_margin)
 
 
 class FontSet:

@@ -3,6 +3,7 @@
 Install this package beside PIME's input_methods.rime. Keep all preedit and
 segments out of TSF document text in translation mode, even on focus loss.
 """
+import os
 from unicodedata import category
 
 from input_methods.rime.rime_ime import RimeTextService, rime
@@ -16,6 +17,7 @@ from .ime_draft import DraftBuffer
 _NATIVE = dict(toggle="Ctrl+F7", preview="Ctrl+F8", confirm="Ctrl+F10")
 _PORTABLE = dict(toggle="Ctrl+Alt+F7", preview="Ctrl+Alt+F8", confirm="Ctrl+Alt+F10")
 _MODIFIERS = (VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, *range(0xA0, 0xA6))
+_PLUGIN = os.path.dirname(os.path.abspath(__file__))
 
 
 def _chord(event):
@@ -59,6 +61,29 @@ class TranslationTextService(RimeTextService):
         self._notice = None
         self._keys = _NATIVE if self.native else _PORTABLE
         self._ascii_state = None
+
+    def handleRequest(self, msg):
+        reply = super().handleRequest(msg)
+        # PIME caches HICONs by absolute path. Keep Rime's state selection and
+        # click commands, but give the mode button its own Mix resource paths.
+        for button in reply.get("changeButton", ()):
+            if button["id"] not in ("windows-mode-icon", "switch-lang") or not button.get("icon"):
+                continue  # Includes enable-only updates from Ctrl+Space.
+            name = os.path.basename(button["icon"])
+            if button["id"] == "switch-lang":
+                name = name.removesuffix(".ico") + "_half_capsoff.ico"
+            button["icon"] = os.path.join(_PLUGIN, "mode_" + name)
+        # Rime activates with an English placeholder followed by the real
+        # update in the same reply. Don't flash the wrong state in between.
+        if reply.get("addButton"):
+            current = {b["id"]: b["icon"] for b in reply.get("changeButton", ()) if b.get("icon")}
+            for button in reply["addButton"]:
+                if button["id"] in ("windows-mode-icon", "switch-lang"):
+                    button["icon"] = current.get(button["id"], button["icon"])
+                    button["tooltip"] = "切换中英文"
+                    if "text" in button:
+                        button["text"] = "切换中英文"
+        return reply
 
     def _ui_settings(self):
         if self.native and not self._offline_fixture:

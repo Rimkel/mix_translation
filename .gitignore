@@ -46,6 +46,8 @@ Thumbs.db
 !/integration/verification/desktop/tsf-icon.png
 !/integration/verification/desktop/feed-theme.png
 !/integration/verification/desktop/native-theme.png
+!/integration/verification/desktop/mode-icons.png
+!/integration/verification/desktop/candidate-compact.png
 !/interaction/verification/e/e1-*.jsonl
 !/interaction/verification/e/e2-live.jsonl
 !/interaction/verification/e/e2-verified.jsonl

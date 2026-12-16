@@ -216,6 +216,34 @@ def test_real_server_requests_keyboard_only_on_first_closed_activation(embedded)
     assert all("commitString" not in r and not r.get("compositionString") for _, r in rows)
 
 
+def test_real_mode_button_uses_mix_on_activation_and_after_each_toggle(embedded):
+    package, args = embedded
+    mode = "windows-mode-icon"
+    messages = [
+        INIT, ACTIVATE, dict(method="onCommand", id=1, type=0),
+        dict(method="onCommand", id=3, type=0), dict(method="onCommand", id=1, type=0),
+        dict(method="onCommand", id=3, type=0), dict(method="onKeyboardStatusChanged", opened=False),
+    ]
+    source = "".join(wire(A, seq, **msg) for seq, msg in enumerate(messages, 1))
+    result = subprocess.run(args, cwd=package, input=source, capture_output=True,
+                            encoding="utf-8", timeout=15, check=True)
+    rows = [decode(line)[1] for line in result.stdout.splitlines()]
+    assert len(rows) == len(messages) and all(row["success"] for row in rows)
+    added = {button["id"]: button for button in rows[1]["addButton"]}
+    assert added[mode]["commandId"] == 1 and added[mode]["tooltip"] == "切换中英文"
+    states = ("chi_half", "eng_half", "eng_full", "chi_full", "chi_half")
+    for i, state in enumerate(states, 1):
+        changed = {button["id"]: button for button in rows[i]["changeButton"]}
+        if i == 1:
+            assert added[mode]["icon"] == changed[mode]["icon"]
+        path = Path(changed[mode]["icon"])
+        assert path.parent == package / "input_methods/mix_translation" and path.is_file()
+        assert path.name in (f"mode_{state}_capson.ico", f"mode_{state}_capsoff.ico")
+        assert Path(changed["switch-lang"]["icon"]).name == f"mode_{state[:3]}_half_capsoff.ico"
+        assert Path(changed["switch-shape"]["icon"]).parent == package / "input_methods/rime/icons"
+    assert rows[-1]["changeButton"] == [dict(id=mode, enable=False)]
+
+
 def test_real_rime_with_synthetic_tsf_controls(embedded):
     package, _ = embedded
     runner = ROOT / "verification/e/probe_pinyin.py"

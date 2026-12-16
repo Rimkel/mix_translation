@@ -129,3 +129,55 @@ def test_frame_bytes_are_checked_even_if_ico_dimensions_match(upgrade, artwork):
     changed[first + 32] ^= 1
     (u.cache / u.package.ICON).write_bytes(changed)
     assert not u.package.branding_matches(u.cache)
+
+
+def test_mode_artwork_loads_with_the_native_pime_flags():
+    import ctypes as ct
+    from ctypes import wintypes as wt
+
+    from interaction.ime.native import package
+
+    class IconInfo(ct.Structure):
+        _fields_ = [("icon", wt.BOOL), ("x", wt.DWORD), ("y", wt.DWORD),
+                    ("mask", wt.HBITMAP), ("color", wt.HBITMAP)]
+
+    user = ct.WinDLL("user32", winmode=0x800)
+    user.LoadImageW.restype = wt.HICON
+    gdi = ct.WinDLL("gdi32", winmode=0x800)
+    frames = set()
+    for name in package.MODE_ICONS:
+        path = package.ROOT / "ime/pime" / name
+        data = path.read_bytes()
+        reserved, kind, count = struct.unpack_from("<HHH", data)
+        assert (reserved, kind) == (0, 1)
+        sizes = tuple(data[6 + 16 * i] or 256 for i in range(count))
+        assert sizes == (64, 16, 20, 24, 28, 32, 40, 48, 96, 128, 256)
+        size, offset = struct.unpack_from("<II", data, 14)
+        frames.add(data[offset:offset + size])
+        # As in PIME IconCache.cpp, no explicit size, LR_LOADFROMFILE only.
+        icon = wt.HICON(user.LoadImageW(None, str(path), 1, 0, 0, 0x10))
+        assert icon
+        info = IconInfo()
+        try:
+            assert user.GetIconInfo(icon, ct.byref(info))
+            assert (info.x * 2, info.y * 2) == (64, 64)
+        finally:
+            user.DestroyIcon(icon)
+            for bitmap in (info.mask, info.color):
+                if bitmap:
+                    gdi.DeleteObject(wt.HBITMAP(bitmap))
+    assert len(frames) == 8
+
+
+def test_installed_profile_can_add_the_new_mode_icons(upgrade):
+    u = upgrade
+    manifest = json.loads((u.cache / u.machine.OWNER).read_text("utf-8"))
+    for name in u.package.MODE_ICONS:
+        key = u.package.PLUGIN + "/" + name
+        (u.cache / key).write_bytes((u.package.ROOT / "ime/pime" / name).read_bytes())
+        manifest[key] = u.package.digest(u.cache / key)
+    (u.cache / u.machine.OWNER).write_text(json.dumps(manifest), "utf-8")
+    u.machine.update(u.package.digest(u.cache / u.machine.OWNER))
+    assert u.machine.check_owner() == manifest
+    for key, digest in manifest.items():
+        u.package.verify(u.root / key, digest)

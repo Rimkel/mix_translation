@@ -224,8 +224,9 @@ def test_cached_package_has_one_profile_and_no_portable_bridge(tools):
     assert [k for k in items if k.endswith("/ime.json")] == [pkg.PLUGIN + "/ime.json"]
     assert all(not any(part in k for part in ("ime_pilot.py", "uia_adapter.py", "worker.py",
                                               ".userdb", "profile/")) for k in items)
-    for name in ("focus.py", "translation_ime.py", "java_preview.py", "preview_window.py", "ime.json",
-                 "mix_control.py", "ime_commands.py"):
+    assert {"focus.py", "caret_geometry.py", "candidate_window.py", "gdiplus_hud.py",
+            *pkg.MODE_ICONS} <= set(pkg.PLUGIN_SOURCES)
+    for name in pkg.PLUGIN_SOURCES:
         assert items[pkg.PLUGIN + "/" + name] == pkg.digest(HERE / "ime/pime" / name)
     assert items["python/server.py"] == pkg.digest(HERE / "ime/native/server.py")
     assert items["python/mix_start.py"] == pkg.digest(HERE / "ime/native/mix_start.py")

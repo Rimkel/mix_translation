@@ -45,6 +45,11 @@ def extract(z, name, target):
 
 
 def prepare():
+    if __package__:
+        from .native.package import PLUGIN_SOURCES
+    else:
+        from native.package import PLUGIN_SOURCES
+
     if not RUNTIME.resolve().is_relative_to(ROOT):
         raise ValueError("Runtime directory must be inside interaction")
     RUNTIME.mkdir(exist_ok=True)
@@ -76,8 +81,7 @@ def prepare():
     )
     plugin = PYTHON / "input_methods/mix_translation"
     plugin.mkdir(exist_ok=True)
-    for name in ("ime.json", "translation_ime.py", "focus.py", "java_preview.py", "preview_window.py",
-                 "mix_control.py", "ime_commands.py", "mix_theme.py", "gdiplus_hud.py", "candidate_window.py"):
+    for name in PLUGIN_SOURCES:
         copyfile(ROOT / "ime/pime" / name, plugin / name)
     for name in ("ime_draft.py", "protocol.py"):
         copyfile(ROOT / "src/desktop_interaction" / name, plugin / name)
