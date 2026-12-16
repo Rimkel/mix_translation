@@ -267,6 +267,35 @@ def _editor_rect(hwnd):
     return None
 
 
+def _renderer_caret(editor, bounds, valid):
+    """Older Chromium builds expose OBJID_CARET on the focused renderer."""
+    if editor.focus != editor.hwnd or not valid():
+        return None
+    user = _user32()
+    user.FindWindowExW.restype = wt.HWND
+    host = wt.HWND(editor.hwnd)
+    child = None
+    for _ in range(4):
+        if not valid():
+            break
+        child = user.FindWindowExW(host, wt.HWND(child), "Chrome_RenderWidgetHostHWND", None)
+        if not child:
+            break
+        pid = wt.DWORD()
+        handle = wt.HWND(child)
+        user.GetWindowThreadProcessId(handle, ct.byref(pid))
+        if pid.value != editor.pid or not user.IsWindowVisible(handle):
+            continue
+        point = _accessible_caret(child)
+        if point and valid() and user.IsChild(host, handle):
+            x, top, bottom = point
+            rect = _editor_rect(child)
+            if (rect and max(rect.left, bounds.left) <= x <= min(rect.right, bounds.right)
+                    and max(rect.top, bounds.top) <= top < bottom <= min(rect.bottom, bounds.bottom)):
+                return point
+    return None
+
+
 class _CaretCache:
     """One in-flight lookup and one replaceable request, neither holds text."""
 
@@ -282,10 +311,10 @@ class _CaretCache:
             return last[2]
         return None
 
-    def request(self, editor):
+    def request(self, editor, preedit_length=0):
         from time import monotonic
         with self._lock:
-            self._next = (editor, monotonic())
+            self._next = (editor, monotonic(), preedit_length)
             if self._active:
                 self._lock.notify()
                 return
@@ -318,7 +347,7 @@ class _CaretCache:
                         self._active = False
                         return
                     request, self._next = self._next, None
-                editor, started = request
+                editor, started, preedit_length = request
 
                 def valid():
                     return monotonic() - started <= 0.35 and current_target() == editor
@@ -341,10 +370,12 @@ class _CaretCache:
                         if rect.left <= x <= rect.right and rect.top <= top < bot <= rect.bottom:
                             anchor = point
                             break
+                if anchor is None:
+                    anchor = _renderer_caret(editor, rect, valid)
                 if anchor is None and valid():
                     if provider is None:
                         provider = CaretProvider()
-                    anchor = provider.locate(editor, rect, valid)
+                    anchor = provider.locate(editor, rect, valid, preedit_length)
                 if anchor and valid():
                     self._last = (editor, started, anchor)
         except (OSError, ValueError, AttributeError):

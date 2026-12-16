@@ -15,6 +15,8 @@ Windows 简体中文首版。普通拼音由 Rime 在本地处理。选中 Mix �
 
 普通打字无需按快捷键。输入 `nihao` 后按空格即可选中“你好”，也可按数字选词。[主题候选窗](integration/verification/desktop/native-theme.png)优先显示在当前拼音行下方，底部空间有限时改为[紧凑单行](integration/verification/desktop/candidate-compact.png)，仍放不下才移到上方。没有系统光标的应用可能先短暂显示在窗口下沿，再跟随输入位置。应用不提供可用坐标时保留停靠位置。关闭自绘、绘制失败或显示超时时，PIME 原生候选框会接管。
 
+QQ 桌面版如果只提供聊天编辑区边界，Mix 会按显示缩放估算编辑区首行的位置。此时换行或滚动可能出现偏差。能获取实际光标或字符位置时，候选窗跟随当前行。
+
 可在设置的“横向候选与流畅打字”中切换自绘候选窗和每页候选数量。Windows 键盘布局使用[棱镜 M 图标](integration/verification/desktop/tsf-icon.png)，旁边的[“中”和“EN”](integration/verification/desktop/mode-icons.png)指示当前输入模式。底部短横线代表全角，右上角黄点代表大写锁定。[公屏悬浮窗](integration/verification/desktop/feed-theme.png)仅在手动开启智能会话后显示。
 
 | 默认按键 | 行为 |

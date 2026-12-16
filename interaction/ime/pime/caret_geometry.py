@@ -10,6 +10,7 @@ from contextlib import ExitStack
 import ctypes as ct
 from ctypes import wintypes as wt
 import math
+import ntpath
 from uuid import UUID
 
 
@@ -19,6 +20,10 @@ _AUTOMATION2 = UUID("34723AFF-0C9D-49D0-9896-7AB52DF8CD8A").bytes_le
 _TEXT_EDIT = (10032, UUID("17E21576-996C-4870-99D9-BFF323380C06").bytes_le)
 _TEXT2 = (10024, UUID("506A921A-FCC9-409F-B23B-37EB74106872").bytes_le)
 _TEXT = (10014, UUID("32EBA289-3583-42C9-9C59-3B6D9A1E9B6A").bytes_le)
+_LEGACY = (10018, UUID("828055AD-355B-4435-86D5-3B51C14A9B1B").bytes_le)
+_SERVICE_PROVIDER = UUID("6D5140C1-7436-11CE-8034-00AA006009FA").bytes_le
+_ACCESSIBLE = UUID("618736E0-3C3D-11CF-810C-00AA00389B71").bytes_le
+_ACCESSIBLE_TEXT = UUID("24FD2FFB-3AAD-4A08-8335-A3AD89C0FB4B").bytes_le
 
 
 def _call(obj, slot, *args):
@@ -98,7 +103,108 @@ def _range_box(element, pattern):
             if not selection or _property(selection, 3) != 1:
                 return None
             span = _interface(stack, selection, 4, 0)
-        return _last_box(span) if span else None
+        if not span:
+            return None
+        box = _last_box(span)
+        if not box and pattern != _TEXT_EDIT:
+            # Empty rectangles are legal for a collapsed range. Expand only
+            # the private range object. Never change the editor's selection.
+            if _call(span, 6, 0) == 0:  # ExpandToEnclosingUnit(TextUnit_Character)
+                box = _last_box(span)
+        return box
+
+
+def _character_line(text, bounds, preedit_length, valid):
+    """IAccessibleText exposes pixel rectangles independently of UIA ranges."""
+    offset = _property(text, 5)  # get_caretOffset
+    if offset is None or offset < 0:
+        return None
+
+    def extent(index):
+        if index < 0 or not valid():
+            return None
+        values = [wt.LONG() for _ in range(4)]
+        # get_characterExtents(index, IA2_COORDTYPE_SCREEN_RELATIVE, ...)
+        if _call(text, 6, index, 0, *(ct.byref(v) for v in values)) != 0:
+            return None
+        box = [v.value for v in values]
+        line = _line(box, bounds)
+        if line and box[2] <= 256 and box[3] <= 160:
+            return line, box[2]
+        return None
+
+    # Some providers have no box at the trailing insertion point.
+    current = extent(offset)
+    if current:
+        x, top, bottom = current[0]
+    else:
+        previous = extent(offset - 1)
+        if not previous:
+            return None
+        (x, top, bottom), width = previous
+        x += width
+    if 0 < preedit_length <= offset:
+        start = extent(offset - preedit_length)
+        if start:
+            left, y1, y2 = start[0]
+            # A wrapped syllable must follow its last line.
+            if left <= x and max(y1, top) < min(y2, bottom):
+                x = left
+    return (x, top, bottom) if x <= bounds.right else None
+
+
+def _legacy_line(element, bounds, preedit_length, valid):
+    """Ask only the verified, focused Edit for its IA2 caret geometry."""
+    with ExitStack() as stack:
+        key, iid = _LEGACY
+        legacy = _interface(stack, element, 14, key, ct.create_string_buffer(iid))
+        acc = _interface(stack, legacy, 26) if legacy else None  # GetIAccessible
+        if not acc or not valid():
+            return None
+        service = _interface(stack, acc, 0, ct.create_string_buffer(_SERVICE_PROVIDER))
+        if not service:
+            return None
+        text = _interface(stack, service, 3, ct.create_string_buffer(_ACCESSIBLE),
+                          ct.create_string_buffer(_ACCESSIBLE_TEXT))
+        return _character_line(text, bounds, preedit_length, valid) if text else None
+
+
+def _qq_scale(editor):
+    """Scope the approximate first-line placement to the QQ desktop client."""
+    user = ct.WinDLL("user32", winmode=0x800)
+    name = ct.create_unicode_buffer(128)
+    if (not user.GetClassNameW(wt.HWND(editor.hwnd), name, len(name))
+            or not name.value.startswith("Chrome_WidgetWin_")):
+        return None
+    kernel = ct.WinDLL("kernel32", winmode=0x800)
+    kernel.OpenProcess.restype = wt.HANDLE
+    process = kernel.OpenProcess(0x1000, False, editor.pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return None
+    try:
+        path = ct.create_unicode_buffer(1024)
+        length = wt.DWORD(len(path))
+        if (not kernel.QueryFullProcessImageNameW(wt.HANDLE(process), 0, path, ct.byref(length))
+                or ntpath.basename(path.value).lower() != "qq.exe"):
+            return None
+    finally:
+        kernel.CloseHandle(wt.HANDLE(process))
+    dpi = user.GetDpiForWindow(wt.HWND(editor.hwnd)) if hasattr(user, "GetDpiForWindow") else 96
+    return max(96, dpi) / 96
+
+
+def _chat_first_line(rect, bounds, scale):
+    """QQ NT can expose just the multiline input area, excluding its toolbar."""
+    if not scale:
+        return None
+    height = rect.bottom - rect.top
+    if (height < 48 * scale or rect.right - rect.left < 160 * scale
+            or rect.top < (bounds.top + bounds.bottom) // 2
+            or not 0 <= bounds.bottom - rect.bottom <= 120 * scale):
+        return None
+    # Insets and line height in logical pixels, relative to the editable
+    # region. Never use the bottom of QQ's window or the Send toolbar.
+    return _line((rect.left + 19 * scale, rect.top + 9 * scale, 0, 17 * scale), bounds)
 
 
 class CaretProvider:
@@ -119,7 +225,7 @@ class CaretProvider:
             _call(self._client, 2)
             self._client = None
 
-    def locate(self, editor, bounds, valid):
+    def locate(self, editor, bounds, valid, preedit_length=0):
         if not self._client or not bounds or not valid():
             return None
         with ExitStack() as stack:
@@ -133,11 +239,26 @@ class CaretProvider:
                 line = _line(_range_box(element, pattern), bounds)
                 if line:
                     return line
-            # If the provider has no range rectangles, anchor to a small
-            # focused Edit/Document, never the web view's entire viewport.
+            if not valid():
+                return None
+            role = _property(element, 21)
             rect = wt.RECT()
-            if (valid() and _property(element, 21) in (50004, 50030)
-                    and _call(element, 43, ct.byref(rect)) == 0
-                    and 10 <= rect.bottom - rect.top <= 180 and rect.right - rect.left >= 16):
+            if (role not in (50004, 50030) or _call(element, 43, ct.byref(rect)) != 0
+                    or not (bounds.left <= rect.left < rect.right <= bounds.right
+                            and bounds.top <= rect.top < rect.bottom <= bounds.bottom)):
+                return None
+            if role == 50004 and valid():  # Edit, not a document or a whole window
+                try:
+                    line = _legacy_line(element, rect, preedit_length, valid)
+                except (AttributeError, ValueError, OSError):
+                    line = None
+                if not valid():
+                    return None
+                if line:
+                    return line
+                line = _chat_first_line(rect, bounds, _qq_scale(editor))
+                if line:
+                    return line
+            if 10 <= rect.bottom - rect.top <= 180 and rect.right - rect.left >= 16:
                 return _line((rect.left + 8, rect.top, 0, rect.bottom - rect.top), bounds)
         return None

@@ -270,6 +270,11 @@ class _Frame:
         self.placement = None
         self.continuation = None
         self.retry_at = None
+        # The worker needs only a length to align IA2 with the start of the
+        # composition. Translation drafts never enter the editor's document.
+        spelling = content.get("preedit", "")
+        self.inline_length = (len(spelling) if content.get("badge_kind") == "accent"
+                              and spelling.isascii() else 0)
 
     def active(self):
         from .focus import current_target
@@ -434,7 +439,7 @@ class CandidateHud:
                 # frame. Retry once after typing stops, never poll the app.
                 frame.retry_at = None
                 user.SetTimer(parent, _TIMER_FOCUS, 80, None)
-                caret_cache.request(frame.editor)
+                caret_cache.request(frame.editor, frame.inline_length)
             if anchor and anchor != before:
                 try:
                     hwnd = frame.editor.hwnd
@@ -524,7 +529,7 @@ class CandidateHud:
             frame.done.set()
         if shown and refine:
             # A slow editor never holds the first paint, TSF or the next key.
-            caret_cache.request(frame.editor)
+            caret_cache.request(frame.editor, frame.inline_length)
 
 
 _hud = CandidateHud()

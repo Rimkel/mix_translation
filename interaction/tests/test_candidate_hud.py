@@ -103,9 +103,9 @@ def test_missing_win32_caret_paints_before_refining_position(renderer, monkeypat
     calls = []
     monkeypatch.setattr(windows, "editor_anchor", lambda editor: (None, True))
     monkeypatch.setattr(windows.caret_cache, "request",
-                        lambda editor: calls.append((editor, r.hud._frame.done.is_set())))
+                        lambda editor, length: calls.append((editor, length, r.hud._frame.done.is_set())))
     assert r.show()
-    assert calls == [(r.editor, True)]
+    assert calls == [(r.editor, 2, True)]
     r.surface.present.assert_called_once()
     monkeypatch.setattr(windows.caret_cache, "read", lambda editor: (109, 110, 135))
     r.hud._check_focus(r.user, r.parent)
@@ -319,3 +319,142 @@ def test_one_row_fits_below_when_full_candidate_view_does_not(scale, monkeypatch
                 assert y + surface.height - margin == anchor[1] - 5
             sizes.append(surface.height)
     assert sizes[0] == sizes[2] > sizes[1]
+
+
+@pytest.mark.parametrize("kind,spelling,expected", [
+    ("accent", "da", 2), ("accent", "yi'xia", 6), ("quick", "da", 0),
+    ("smart", "da", 0), ("accent", "你hao", 0),
+])
+def test_position_query_only_counts_inline_pinyin(kind, spelling, expected):
+    frame = windows._Frame(None, dict(badge_kind=kind, preedit=spelling, draft_text="draft"))
+    assert frame.inline_length == expected
+
+
+@pytest.fixture
+def qq_field(monkeypatch):
+    # QQ NT 175%, with no system caret, MSAA caret or UIA text range.
+    g = caret_geometry
+    provider = object.__new__(g.CaretProvider)
+    provider._client = object()
+    editor = focus.InputTarget(5, 20, 5, True, 1)
+    data = SimpleNamespace(rect=(1160, 1564, 3229, 1759), role=50004, scale=1.75,
+                           bounds=wt.RECT(671, 308, 3236, 1863), legacy=None, focused=True)
+
+    def rectangle(_, key, output):
+        assert key == 43
+        rect = ct.cast(output, ct.POINTER(wt.RECT)).contents
+        rect.left, rect.top, rect.right, rect.bottom = data.rect
+        return 0
+
+    monkeypatch.setattr(g, "_interface", lambda *args: object())
+    monkeypatch.setattr(g, "_property", lambda _, key: {20: 20, 35: 0, 26: 1, 21: data.role}[key])
+    monkeypatch.setattr(g, "_range_box", lambda *args: None)
+    monkeypatch.setattr(g, "_call", rectangle)
+    monkeypatch.setattr(g, "_legacy_line", lambda *args: data.legacy)
+    monkeypatch.setattr(g, "_qq_scale", lambda editor: data.scale)
+    data.locate = lambda: provider.locate(editor, data.bounds, lambda: data.focused, 2)
+    return data
+
+
+def test_qq_multiline_edit_anchors_inside_input_area_not_window_or_field_bottom(qq_field, monkeypatch):
+    anchor = qq_field.locate()
+    assert anchor == (1193, 1579, 1610)
+    monkeypatch.setattr(gdiplus_hud, "monitor_metrics", lambda *_: (wt.RECT(0, 0, 3840, 2076), 1.75))
+    x, y = gdiplus_hud.place_near_caret(5, 728, 169, anchor=anchor, shadow_margin=14)
+    assert (x + 14, y + 14) == (1193, 1615)
+    assert y + 169 - 14 <= qq_field.rect[3]
+    # A precise caret on a lower line wins over the estimated first line.
+    qq_field.legacy = (1620, 1640, 1675)
+    assert qq_field.locate() == qq_field.legacy
+    qq_field.focused = False
+    assert qq_field.locate() is None
+
+
+@pytest.mark.parametrize("dpi", [96, 120, 144, 168, 192])
+def test_qq_edit_insets_follow_dpi_even_under_the_old_180_pixel_limit(qq_field, dpi):
+    scale = qq_field.scale = dpi / 96
+    qq_field.rect = (1160, 1863 - round(170 * scale), 3229, 1863 - round(59 * scale))
+    x, top, bot = qq_field.locate()
+    assert x - 1160 == round(19 * scale)
+    assert 8 * scale <= top - qq_field.rect[1] <= 10 * scale
+    assert 25 * scale <= bot - qq_field.rect[1] <= 27 * scale
+
+
+@pytest.mark.parametrize("attr,value", [
+    ("scale", None), ("role", 50030), ("role", 50033),
+    ("rect", (1160, 400, 3229, 670)), ("rect", (1160, 1564, 4000, 1759)),
+])
+def test_chat_estimate_never_applies_to_other_apps_or_documents(qq_field, attr, value):
+    setattr(qq_field, attr, value)
+    assert qq_field.locate() is None
+
+
+@pytest.mark.parametrize("boxes,expected", [
+    ({4: (1261, 1580, 1, 29), 2: (1233, 1580, 14, 29)}, (1233, 1580, 1609)),
+    ({3: (1247, 1580, 14, 29), 2: (1233, 1580, 14, 29)}, (1233, 1580, 1609)),
+    ({4: (1200, 1620, 1, 29), 2: (1233, 1580, 14, 29)}, (1200, 1620, 1649)),
+    ({4: (40, 10, 1, 29)}, None),
+    ({}, None),
+])
+def test_ia2_uses_only_character_bounds_and_stays_on_the_active_line(monkeypatch, boxes, expected):
+    def call(obj, method, *args):
+        if method == 5:
+            ct.cast(args[0], ct.POINTER(ct.c_int))[0] = 4
+            return 0
+        assert method == 6 and args[1] == 0
+        if args[0] not in boxes:
+            return -1
+        for value, output in zip(boxes[args[0]], args[2:]):
+            ct.cast(output, ct.POINTER(wt.LONG))[0] = value
+        return 0
+    monkeypatch.setattr(caret_geometry, "_call", call)
+    rect = wt.RECT(1160, 1564, 3229, 1759)
+    assert caret_geometry._character_line(123, rect, 2, lambda: True) == expected
+    assert caret_geometry._character_line(123, rect, 2, lambda: False) is None
+
+
+def test_legacy_proxy_without_ia2_releases_all_interfaces(monkeypatch):
+    released = []
+
+    def call(obj, method, *args):
+        if method == 2:
+            released.append(obj.value)
+            return 0
+        if method == 3:
+            return -1
+        ct.cast(args[-1], ct.POINTER(ct.c_void_p))[0] = {14: 10, 26: 20, 0: 30}[method]
+        return 0
+    monkeypatch.setattr(caret_geometry, "_call", call)
+    assert caret_geometry._legacy_line(123, wt.RECT(), 2, lambda: True) is None
+    assert released == [30, 20, 10]
+
+
+def test_renderer_caret_is_scoped_to_visible_same_process_child(monkeypatch):
+    user = MagicMock()
+    user.FindWindowExW.side_effect = [11, 12, 13, 14]
+    user.IsWindowVisible.side_effect = lambda hwnd: hwnd.value != 12
+    user.IsChild.return_value = True
+
+    def set_pid(hwnd, output):
+        ct.cast(output, ct.POINTER(wt.DWORD))[0] = 99 if hwnd.value == 11 else 20
+
+    user.GetWindowThreadProcessId.side_effect = set_pid
+    monkeypatch.setattr(gdiplus_hud, "_user32", lambda: user)
+    monkeypatch.setattr(gdiplus_hud, "_editor_rect", lambda hwnd: wt.RECT(20, 30, 900, 630))
+    probe = MagicMock(side_effect=[(100, 10, 20), (102, 45, 65)])
+    monkeypatch.setattr(gdiplus_hud, "_accessible_caret", probe)
+    editor = focus.InputTarget(5, 20, 5, True, 1)
+    bounds = wt.RECT(0, 0, 800, 720)
+    assert gdiplus_hud._renderer_caret(editor, bounds, lambda: False) is None
+    assert gdiplus_hud._renderer_caret(editor, bounds, lambda: True) == (102, 45, 65)
+    assert [call.args[0] for call in probe.call_args_list] == [13, 14]
+
+
+def test_collapsed_text_range_expands_a_local_character_without_selecting(monkeypatch):
+    g = caret_geometry
+    monkeypatch.setattr(g, "_interface", MagicMock(side_effect=[10, 20, 30]))
+    monkeypatch.setattr(g, "_property", lambda *args: 1)
+    monkeypatch.setattr(g, "_last_box", MagicMock(side_effect=[None, [170, 270, 18, 24]]))
+    monkeypatch.setattr(g, "_call", expand := MagicMock(return_value=0))
+    assert g._range_box(1, g._TEXT) == [170, 270, 18, 24]
+    expand.assert_called_once_with(30, 6, 0)
