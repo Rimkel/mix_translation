@@ -1,9 +1,7 @@
 """Custom GDI+ glassmorphic horizontal candidate HUD for Mix Translation IME.
 
-Runs on one dedicated lightweight Win32 thread so TSF keystroke callbacks stay
-sub-millisecond and never block. When a foreground window does not report a
-usable Win32 caret (e.g. certain fullscreen games or UWP apps), callers fall
-back seamlessly to PIME's native horizontal candidate bar.
+The renderer runs on its own Win32 thread. A missing caret, failed render or
+late frame leaves the native PIME horizontal candidate bar enabled.
 """
 from __future__ import annotations
 
@@ -25,7 +23,7 @@ from .mix_theme import argb, palette
 
 _WM_APP_UPDATE = 0x8001
 _WM_TIMER = 0x0113
-_TIMER_FLASH = 1
+_TIMER_FOCUS = 1
 _SW_HIDE = 0
 _SW_SHOWNOACTIVATE = 4
 # WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT
@@ -242,47 +240,35 @@ def render_mode_flash_surface(
         fonts.close()
 
 
+class _Frame:
+    """One exact candidate list (or a short mode flash) owned by one editor."""
+
+    def __init__(self, editor, content, until=None):
+        self.editor = editor
+        self.content = content
+        self.until = until
+        self.done = threading.Event()
+        self.visible = False
+
+    def active(self):
+        from .focus import current_target
+        return (self.until is None or monotonic() < self.until) and current_target() == self.editor
+
+
 class CandidateHud:
-    """Non-blocking singleton HUD thread managing one reusable Win32 layered window."""
+    """A single local renderer. PIME remains the fallback until a frame is visible."""
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._state = None
-        self._flash = None
-        self._hwnd = None
+        self._frame = None
         self._tid = None
-        self._ready = threading.Event()
         self._started = False
-        self._anchor_cache = None  # (key, monotonic_ts, anchor)
-
-    def _ensure_started(self) -> bool:
-        if os.name != "nt":
-            return False
-        if self._started:
-            return bool(self._hwnd)
-        with self._lock:
-            if not self._started:
-                self._started = True
-                t = threading.Thread(target=self._run, name="MixCandidateHud", daemon=True)
-                t.start()
-        self._ready.wait(0.35)
-        return bool(self._hwnd)
 
     def can_anchor(self, editor) -> tuple[int, int, int] | None:
-        """Return caret anchor if the foreground editor supports custom HUD placement."""
-        if os.name != "nt" or editor is None or not getattr(editor, "hwnd", None):
+        if os.name != "nt" or not getattr(editor, "hwnd", None):
             return None
-        hwnd = editor.hwnd
-        focus_hwnd = getattr(editor, "focus", None)
-        key = (hwnd, focus_hwnd)
-        now = monotonic()
-        cached = self._anchor_cache
-        if cached is not None and cached[0] == key and now - cached[1] < 0.15:
-            return cached[2]
         try:
-            pos = caret_anchor(hwnd, focus_hwnd=focus_hwnd)
-            self._anchor_cache = (key, now, pos)
-            return pos
+            return caret_anchor(editor.hwnd, focus_hwnd=editor.focus)
         except OSError:
             return None
 
@@ -290,7 +276,6 @@ class CandidateHud:
         self,
         *,
         editor,
-        anchor: tuple[int, int, int],
         candidates: list[str],
         cursor: int,
         preedit: str,
@@ -302,55 +287,60 @@ class CandidateHud:
         theme: str = "ink_jade",
         color_mode: str = "dark",
     ) -> bool:
-        if not self._ensure_started():
-            return False
-        with self._lock:
-            self._flash = None
-            self._state = (
-                editor.hwnd,
-                getattr(editor, "focus", None),
-                anchor,
-                tuple(candidates[:9]),
-                int(cursor),
-                preedit,
-                badge,
-                badge_kind,
-                draft_text,
-                bool(has_prev),
-                bool(has_next),
-                theme,
-                color_mode,
-            )
-        self._poke()
-        return True
+        content = dict(
+            candidates=tuple(candidates[:9]), cursor=cursor, preedit=preedit,
+            badge=badge, badge_kind=badge_kind, draft_text=draft_text,
+            has_prev=has_prev, has_next=has_next, theme=theme, color_mode=color_mode,
+        )
+        frame = _Frame(editor, content)
+        # Posting a message does not prove that a layered window was painted.
+        # Bound the local render acknowledgement to less than one 60 Hz frame,
+        # including startup. Never wait for another process or the editor.
+        deadline = monotonic() + 0.012
+        if self._submit(frame) and frame.done.wait(max(0, deadline - monotonic())):
+            with self._lock:
+                if self._frame is frame and frame.visible:
+                    return True
+        self.hide(frame)
+        return False
 
     def flash_mode(self, label: str, editor, *, theme: str = "ink_jade", color_mode: str = "dark"):
         anchor = self.can_anchor(editor)
-        if not anchor or not self._ensure_started():
-            return
+        if anchor:
+            content = dict(label=label, theme=theme, color_mode=color_mode)
+            self._submit(_Frame(editor, content, until=monotonic() + 0.65))
+
+    def _submit(self, frame):
+        if os.name != "nt":
+            return False
         with self._lock:
-            if self._state is not None:
-                return  # Don't interrupt an active candidate bar.
-            self._flash = (editor.hwnd, anchor, label, theme, color_mode, monotonic() + 0.65)
+            previous = self._frame
+            if previous is not None:
+                if previous.until is None and frame.until is not None:
+                    return False
+                previous.done.set()
+            self._frame = frame
+            start = not self._started
+            self._started = True
+        if start:
+            threading.Thread(target=self._run, name="MixCandidateHud", daemon=True).start()
+            return True  # The window thread reads the latest frame at startup.
+        return self._poke()
+
+    def hide(self, expected=None):
+        with self._lock:
+            frame = self._frame
+            if frame is None or (expected is not None and frame is not expected):
+                return
+            self._frame = None
+            frame.done.set()
         self._poke()
 
-    def hide(self):
-        if not self._started:
-            return
-        with self._lock:
-            changed = self._state is not None or self._flash is not None
-            self._state = None
-            self._flash = None
-        if changed:
-            self._poke()
-
     def _poke(self):
-        tid = self._tid
-        if tid:
-            try:
-                ct.windll.user32.PostThreadMessageW(tid, _WM_APP_UPDATE, 0, 0)
-            except OSError:
-                pass
+        try:
+            return bool(self._tid and ct.windll.user32.PostThreadMessageW(self._tid, _WM_APP_UPDATE, 0, 0))
+        except OSError:
+            return False
 
     def _run(self):
         user = ct.WinDLL("user32", use_last_error=True)
@@ -358,94 +348,89 @@ class CandidateHud:
         user.CreateWindowExW.restype = wt.HWND
         if hasattr(user, "SetThreadDpiAwarenessContext"):
             user.SetThreadDpiAwarenessContext(ct.c_void_p(-4))
-        self._tid = kernel.GetCurrentThreadId()
-        # Force message queue creation before signaling ready.
         msg = wt.MSG()
-        user.PeekMessageW(ct.byref(msg), None, 0, 0, 0)
         hwnd = user.CreateWindowExW(
             _HUD_EX_STYLE, "STATIC", "Mix · 候选栏", _HUD_STYLE,
             0, 0, 1, 1, None, None, None, None,
         )
-        self._hwnd = hwnd
-        self._ready.set()
         if not hwnd:
+            self.hide()
             return
         parent = wt.HWND(hwnd)
+        self._tid = kernel.GetCurrentThreadId()
         try:
+            self._render(user, parent)
             while user.GetMessageW(ct.byref(msg), None, 0, 0) > 0:
                 if msg.message == _WM_APP_UPDATE:
                     self._render(user, parent)
                 elif msg.message == _WM_TIMER:
-                    user.KillTimer(parent, _TIMER_FLASH)
-                    with self._lock:
-                        if self._flash and monotonic() >= self._flash[5]:
-                            self._flash = None
-                    self._render(user, parent)
+                    self._check_focus(user, parent)
                 else:
                     user.TranslateMessage(ct.byref(msg))
                     user.DispatchMessageW(ct.byref(msg))
         finally:
+            self._tid = None
+            self.hide()
             user.DestroyWindow(parent)
-            self._hwnd = None
+
+    def _check_focus(self, user, parent):
+        with self._lock:
+            frame = self._frame
+        if frame is None or not frame.active():
+            if frame is not None:
+                self.hide(frame)
+            user.KillTimer(parent, _TIMER_FOCUS)
+            user.ShowWindow(parent, _SW_HIDE)
 
     def _render(self, user, parent):
         with self._lock:
-            state = self._state
-            flash = self._flash
-        if state is None and flash is None:
+            frame = self._frame
+        if frame is None:
+            user.KillTimer(parent, _TIMER_FOCUS)
             user.ShowWindow(parent, _SW_HIDE)
             return
+        if frame.done.is_set():
+            return
+        shown = False
         try:
-            if state is not None:
-                (
-                    editor_hwnd, focus_hwnd, anchor, candidates, cursor, preedit, badge,
-                    badge_kind, draft_text, has_prev, has_next, theme, color_mode,
-                ) = state
-                fresh = caret_anchor(editor_hwnd, focus_hwnd=focus_hwnd)
-                if fresh is not None:
-                    anchor = fresh
-                    self._anchor_cache = ((editor_hwnd, focus_hwnd), monotonic(), fresh)
-                area, scale = monitor_metrics(editor_hwnd)
-                max_w = max(280, area.right - area.left - 32)
-                with render_candidate_surface(
-                    candidates=candidates,
-                    cursor=cursor,
-                    preedit=preedit,
-                    badge=badge,
-                    badge_kind=badge_kind,
-                    draft_text=draft_text,
-                    has_prev=has_prev,
-                    has_next=has_next,
-                    theme=theme,
-                    color_mode=color_mode,
-                    scale=scale,
-                    max_width=max_w,
-                ) as surface:
-                    x, y = place_near_caret(
-                        editor_hwnd, surface.width, surface.height,
-                        anchor=anchor, gap=round(8 * scale), shadow_margin=round(8 * scale),
-                    )
-                    surface.present(parent.value, x, y)
-                    user.ShowWindow(parent, _SW_SHOWNOACTIVATE)
-            elif flash is not None:
-                editor_hwnd, anchor, label, theme, color_mode, until = flash
-                remaining = int((until - monotonic()) * 1000)
-                if remaining <= 0:
-                    with self._lock:
-                        self._flash = None
-                    user.ShowWindow(parent, _SW_HIDE)
+            if not frame.active():
+                return
+            hwnd = frame.editor.hwnd
+            # This thread uses per-monitor DPI coordinates, unlike some PIME
+            # hosts. Reject a stale caret instead of painting at its old HWND.
+            anchor = self.can_anchor(frame.editor)
+            if anchor is None:
+                return
+            area, scale = monitor_metrics(hwnd)
+            if frame.until is None:
+                margin = round(8 * scale)
+                surface = render_candidate_surface(
+                    **frame.content, scale=scale, max_width=area.right - area.left - 32,
+                )
+            else:
+                margin = round(6 * scale)
+                surface = render_mode_flash_surface(**frame.content, scale=scale)
+            with surface:
+                x, y = place_near_caret(hwnd, surface.width, surface.height,
+                                        anchor=anchor, gap=margin, shadow_margin=margin)
+                if frame.done.is_set() or not frame.active() or not surface.present(parent.value, x, y):
                     return
-                _, scale = monitor_metrics(editor_hwnd)
-                with render_mode_flash_surface(label, theme=theme, color_mode=color_mode, scale=scale) as surface:
-                    x, y = place_near_caret(
-                        editor_hwnd, surface.width, surface.height,
-                        anchor=anchor, gap=round(6 * scale), shadow_margin=round(6 * scale),
-                    )
-                    surface.present(parent.value, x, y)
-                    user.ShowWindow(parent, _SW_SHOWNOACTIVATE)
-                user.SetTimer(parent, _TIMER_FLASH, max(80, remaining), None)
+                user.ShowWindow(parent, _SW_SHOWNOACTIVATE)
+                if not user.IsWindowVisible(parent) or not user.SetTimer(parent, _TIMER_FOCUS, 80, None):
+                    return
+                with self._lock:
+                    shown = frame.visible = self._frame is frame
         except Exception:
-            user.ShowWindow(parent, _SW_HIDE)
+            # Never lose the original TSF candidate list to a display failure.
+            shown = False
+        finally:
+            if not shown:
+                with self._lock:
+                    if self._frame is frame:
+                        self._frame = None
+                user.KillTimer(parent, _TIMER_FOCUS)
+                user.ShowWindow(parent, _SW_HIDE)
+            frame.done.set()
 
 
 _hud = CandidateHud()

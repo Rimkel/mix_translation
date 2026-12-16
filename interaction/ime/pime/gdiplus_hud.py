@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import ctypes as ct
 from ctypes import wintypes as wt
+from functools import cache
 import math
 import os
 import threading
-from uuid import UUID
 
 from .mix_theme import argb
 
@@ -148,6 +148,7 @@ def gdiplus():
         return dll
 
 
+@cache
 def _user32():
     user = ct.WinDLL("user32", use_last_error=True)
     user.CreateWindowExW.restype = wt.HWND
@@ -165,6 +166,7 @@ def _user32():
     return user
 
 
+@cache
 def _gdi32():
     gdi = ct.WinDLL("gdi32", use_last_error=True)
     gdi.CreateCompatibleDC.argtypes = [wt.HDC]
@@ -193,236 +195,29 @@ def monitor_metrics(hwnd: int) -> tuple[wt.RECT, float]:
     return info.work, max(96, dpi) / 96.0
 
 
-class _Guid(ct.Structure):
-    _fields_ = [("data", ct.c_uint32 * 4)]
-
-    @classmethod
-    def parse(cls, text: str) -> "_Guid":
-        return cls.from_buffer_copy(UUID(text).bytes_le)
-
-
-class _VariantI4(ct.Structure):
-    _fields_ = [
-        ("vt", ct.c_ushort),
-        ("r1", ct.c_ushort),
-        ("r2", ct.c_ushort),
-        ("r3", ct.c_ushort),
-        ("lVal", ct.c_long),
-        ("pad", ct.c_void_p if ct.sizeof(ct.c_void_p) == 8 else ct.c_long),
-    ]
-
-
-_CLSID_UI_AUTOMATION = _Guid.parse("{FF48DBA4-60EF-4201-AA87-54103EEF594E}")
-_IID_UI_AUTOMATION = _Guid.parse("{30CBE57D-D9D0-452A-AB13-7AC5AC4825EE}")
-_IID_IACCESSIBLE = _Guid.parse("{618736E0-3C3D-11CF-810C-00AA00389B71}")
-_OBJID_CARET = 0xFFFFFFF8
-_UIA_TEXT_PATTERN2_ID = 10024
-_UIA_TEXT_PATTERN_ID = 10014
-
-_uia_tls = threading.local()
-
-
-def _com_slot(obj, index: int, restype, *argtypes):
-    vtable = ct.cast(obj, ct.POINTER(ct.POINTER(ct.c_void_p))).contents
-    return ct.WINFUNCTYPE(restype, ct.c_void_p, *argtypes)(vtable[index])
-
-
-def _com_release(obj):
-    if obj and obj.value:
-        try:
-            _com_slot(obj, 2, ct.c_ulong)(obj)
-        except Exception:
-            pass
-
-
-def _thread_uia():
-    """Return a thread-local IUIAutomation COM instance (lazy, zero-dependency)."""
-    uia = getattr(_uia_tls, "uia", None)
-    if uia is not None:
-        return uia or None
-    try:
-        ole32 = ct.WinDLL("ole32", use_last_error=True)
-        ole32.CoInitializeEx(None, 0)  # COINIT_MULTITHREADED (OK if already STA)
-        inst = ct.c_void_p()
-        hr = ole32.CoCreateInstance(
-            ct.byref(_CLSID_UI_AUTOMATION), None, 1,
-            ct.byref(_IID_UI_AUTOMATION), ct.byref(inst),
-        )
-        _uia_tls.uia = inst if (hr == 0 and inst.value) else False
-        return _uia_tls.uia or None
-    except Exception:
-        _uia_tls.uia = False
-        return None
-
-
-def _msaa_caret(hwnd: int) -> tuple[int, int, int] | None:
-    """Tier 2: MSAA OBJID_CARET (works in Chromium, Electron, Qt, Office, Firefox)."""
-    try:
-        oleacc = ct.WinDLL("oleacc", use_last_error=True)
-        oleacc.AccessibleObjectFromWindow.argtypes = [
-            wt.HWND, ct.c_uint32, ct.POINTER(_Guid), ct.POINTER(ct.c_void_p),
-        ]
-        oleacc.AccessibleObjectFromWindow.restype = ct.c_long
-        obj = ct.c_void_p()
-        hr = oleacc.AccessibleObjectFromWindow(
-            wt.HWND(hwnd), _OBJID_CARET, ct.byref(_IID_IACCESSIBLE), ct.byref(obj),
-        )
-        if hr != 0 or not obj.value:
-            return None
-        try:
-            x, y, w, h = ct.c_long(), ct.c_long(), ct.c_long(), ct.c_long()
-            v = _VariantI4(vt=3, lVal=0)  # VT_I4, CHILDID_SELF
-            fn = _com_slot(
-                obj, 22, ct.c_long,
-                ct.POINTER(ct.c_long), ct.POINTER(ct.c_long),
-                ct.POINTER(ct.c_long), ct.POINTER(ct.c_long), _VariantI4,
-            )
-            if fn(obj, ct.byref(x), ct.byref(y), ct.byref(w), ct.byref(h), v) == 0:
-                if (w.value > 0 or h.value > 0) and (x.value != 0 or y.value != 0):
-                    return int(x.value), int(y.value), int(y.value + max(18, h.value))
-        finally:
-            _com_release(obj)
-    except Exception:
-        pass
-    return None
-
-
-def _uia_caret(editor_hwnd: int) -> tuple[int, int, int] | None:
-    """Tier 3: UI Automation TextPattern2::GetCaretRange / TextPattern::GetSelection / compact input rect."""
-    uia = _thread_uia()
-    if not uia:
-        return None
-    try:
-        oleaut = ct.WinDLL("oleaut32", use_last_error=True)
-        oleaut.SafeArrayGetLBound.argtypes = [ct.c_void_p, ct.c_uint, ct.POINTER(ct.c_long)]
-        oleaut.SafeArrayGetUBound.argtypes = [ct.c_void_p, ct.c_uint, ct.POINTER(ct.c_long)]
-        oleaut.SafeArrayAccessData.argtypes = [ct.c_void_p, ct.POINTER(ct.c_void_p)]
-        oleaut.SafeArrayUnaccessData.argtypes = [ct.c_void_p]
-        oleaut.SafeArrayDestroy.argtypes = [ct.c_void_p]
-
-        elem = ct.c_void_p()
-        if _com_slot(uia, 8, ct.c_long, ct.POINTER(ct.c_void_p))(uia, ct.byref(elem)) != 0 or not elem.value:
-            return None
-        try:
-            # Verify the focused UIA element belongs to the active editor's process.
-            user = _user32()
-            target_pid = wt.DWORD()
-            user.GetWindowThreadProcessId(wt.HWND(editor_hwnd), ct.byref(target_pid))
-            elem_pid = ct.c_int()
-            # IUIAutomationElement::get_CurrentProcessId is slot 22
-            if _com_slot(elem, 22, ct.c_long, ct.POINTER(ct.c_int))(elem, ct.byref(elem_pid)) == 0:
-                if target_pid.value and elem_pid.value and elem_pid.value != target_pid.value:
-                    return None
-
-            get_pat = _com_slot(elem, 16, ct.c_long, ct.c_int, ct.POINTER(ct.c_void_p))
-            rng = ct.c_void_p()
-
-            pat2 = ct.c_void_p()
-            if get_pat(elem, _UIA_TEXT_PATTERN2_ID, ct.byref(pat2)) == 0 and pat2.value:
-                try:
-                    is_active = ct.c_int()
-                    _com_slot(pat2, 10, ct.c_long, ct.POINTER(ct.c_int), ct.POINTER(ct.c_void_p))(
-                        pat2, ct.byref(is_active), ct.byref(rng)
-                    )
-                finally:
-                    _com_release(pat2)
-
-            if not rng.value:
-                pat = ct.c_void_p()
-                if get_pat(elem, _UIA_TEXT_PATTERN_ID, ct.byref(pat)) == 0 and pat.value:
-                    try:
-                        arr = ct.c_void_p()
-                        if _com_slot(pat, 5, ct.c_long, ct.POINTER(ct.c_void_p))(pat, ct.byref(arr)) == 0 and arr.value:
-                            try:
-                                length = ct.c_int()
-                                _com_slot(arr, 3, ct.c_long, ct.POINTER(ct.c_int))(arr, ct.byref(length))
-                                if length.value > 0:
-                                    _com_slot(arr, 4, ct.c_long, ct.c_int, ct.POINTER(ct.c_void_p))(arr, 0, ct.byref(rng))
-                            finally:
-                                _com_release(arr)
-                    finally:
-                        _com_release(pat)
-
-            if rng.value:
-                try:
-                    psa = ct.c_void_p()
-                    if _com_slot(rng, 10, ct.c_long, ct.POINTER(ct.c_void_p))(rng, ct.byref(psa)) == 0 and psa.value:
-                        try:
-                            lb, ub = ct.c_long(), ct.c_long()
-                            oleaut.SafeArrayGetLBound(psa, 1, ct.byref(lb))
-                            oleaut.SafeArrayGetUBound(psa, 1, ct.byref(ub))
-                            count = ub.value - lb.value + 1
-                            if count >= 4:
-                                ptr = ct.c_void_p()
-                                if oleaut.SafeArrayAccessData(psa, ct.byref(ptr)) == 0:
-                                    try:
-                                        vals = (ct.c_double * count).from_address(ptr.value)
-                                        x, y, w, h = vals[count - 4:count]
-                                        if h > 0 or w > 0:
-                                            return int(x), int(y), int(y + max(18, h))
-                                    finally:
-                                        oleaut.SafeArrayUnaccessData(psa)
-                        finally:
-                            oleaut.SafeArrayDestroy(psa)
-                finally:
-                    _com_release(rng)
-
-            # Compact input box fallback (e.g. single-line chat inputs without TextRange rects).
-            rect = wt.RECT()
-            if _com_slot(elem, 43, ct.c_long, ct.POINTER(wt.RECT))(elem, ct.byref(rect)) == 0:
-                w = rect.right - rect.left
-                h = rect.bottom - rect.top
-                if 20 <= w <= 1400 and 14 <= h <= 160:
-                    return int(rect.left + 8), int(rect.top), int(rect.bottom)
-        finally:
-            _com_release(elem)
-    except Exception:
-        pass
-    return None
-
-
 def caret_anchor(hwnd: int, focus_hwnd: int | None = None) -> tuple[int, int, int] | None:
-    """Return (screen_x, caret_top_y, caret_bottom_y) across Win32, MSAA, and UIA apps."""
+    """Use only Win32 GUI state. The editor may be waiting for this TSF reply.
+
+    MSAA/UI Automation queries can synchronously call back into the waiting
+    editor. When no Win32 caret is available, let TSF position its own list.
+    """
     from .focus import _GuiThreadInfo
 
     user = _user32()
     target = wt.HWND(hwnd)
-    if not user.IsWindow(target):
-        return None
-
-    # Tier 1: Classic Win32 caret (fastest, <0.05ms).
     gui = _GuiThreadInfo(ct.sizeof(_GuiThreadInfo))
     tid = user.GetWindowThreadProcessId(target, None)
-    if tid and user.GetGUIThreadInfo(tid, ct.byref(gui)) and gui.caret:
-        top = wt.POINT(gui.rect.left, gui.rect.top)
-        bot = wt.POINT(gui.rect.left, gui.rect.bottom)
-        caret_hwnd = wt.HWND(gui.caret)
-        if user.ClientToScreen(caret_hwnd, ct.byref(top)) and user.ClientToScreen(caret_hwnd, ct.byref(bot)):
-            if bot.y <= top.y:
-                bot.y = top.y + 18
-            return top.x, top.y, bot.y
-
-    # Tier 2: MSAA OBJID_CARET (Chrome, Edge, Electron, Firefox, Qt, Office).
-    for candidate_hwnd in (focus_hwnd or gui.focus, hwnd):
-        if candidate_hwnd:
-            pos = _msaa_caret(int(candidate_hwnd))
-            if pos is not None:
-                return pos
-
-    # Tier 3: UI Automation TextPattern2 / TextPattern / compact focused input rect.
-    pos = _uia_caret(hwnd)
-    if pos is not None:
-        return pos
-
-    # Tier 4: Compact child focus control rectangle (e.g. custom chat input HWND).
-    child = focus_hwnd or gui.focus
-    if child and int(child) != int(hwnd):
-        rect = wt.RECT()
-        if user.GetWindowRect(wt.HWND(child), ct.byref(rect)):
-            h = rect.bottom - rect.top
-            if 14 <= h <= 160 and rect.right > rect.left:
-                return int(rect.left + 8), int(rect.top), int(rect.bottom)
-
+    if (not tid or not user.GetGUIThreadInfo(tid, ct.byref(gui))
+            or gui.active != hwnd or not gui.focus or not gui.caret
+            or (focus_hwnd and gui.focus != focus_hwnd)
+            or gui.rect.bottom <= gui.rect.top):
+        return None
+    top = wt.POINT(gui.rect.left, gui.rect.top)
+    bottom = wt.POINT(gui.rect.left, gui.rect.bottom)
+    caret = wt.HWND(gui.caret)
+    if (user.ClientToScreen(caret, ct.byref(top))
+            and user.ClientToScreen(caret, ct.byref(bottom))):
+        return top.x, top.y, bottom.y
     return None
 
 

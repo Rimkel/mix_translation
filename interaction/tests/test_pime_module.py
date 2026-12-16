@@ -358,6 +358,37 @@ def native(service):
     return service
 
 
+@pytest.mark.parametrize("translation", [False, True])
+@pytest.mark.parametrize("display", ["no_caret", "failed", "visible"])
+def test_only_a_visible_custom_window_can_suppress_the_native_list(native, monkeypatch, translation, display):
+    native._offline_fixture = False
+    native.translation_mode = translation
+    native._target = native.current_target()
+    hud = Mock()
+    hud.can_anchor.return_value = None if display == "no_caret" else (1, 2, 3)
+    hud.show_candidates.return_value = display == "visible"
+    monkeypatch.setitem(sys.modules, "input_methods.mix_translation.candidate_window",
+                        SimpleNamespace(get_hud=lambda: hud))
+    native.showCandidates = True
+    native.candidateList = ["你", "呢"]
+    native.currentReply.update(showCandidates=True, candidateList=list(native.candidateList))
+    native.setCompositionString("ni")
+    if translation:
+        native._preview()
+        assert "compositionString" not in native.currentReply
+    else:
+        native._sync_ordinary_hud()
+        assert native.currentReply["compositionString"] == "ni"
+    assert "commitString" not in native.currentReply
+    assert native.currentReply["showCandidates"] is (display != "visible")
+    if display == "visible":
+        assert not native.currentReply["candidateList"]
+    else:
+        assert native.currentReply["candidateList"][0].startswith("你")
+    if display == "no_caret":
+        hud.show_candidates.assert_not_called()
+
+
 def test_initial_open_request_waits_for_windows_and_respects_manual_close(native):
     native.keyboardOpen = False
     native.onActivate()

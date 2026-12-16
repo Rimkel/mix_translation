@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -37,43 +38,67 @@ def _ui_prefs(profile):
     """Read persisted UI/input preferences safely without breaking startup."""
     candidate_count, user_dict = 7, True
     try:
-        raw = (profile / "settings.json").read_bytes()[:8193]
+        with (profile / "settings.json").open("rb") as stream:
+            raw = stream.read(8193)
         if len(raw) <= 8192:
             data = json.loads(raw)
             if isinstance(data, dict):
-                if data.get("candidate_count") in (5, 7, 9):
+                if type(data.get("candidate_count")) is int and data["candidate_count"] in (5, 7, 9):
                     candidate_count = data["candidate_count"]
                 if isinstance(data.get("user_dict"), bool):
                     user_dict = data["user_dict"]
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, RecursionError):
         pass
     return candidate_count, user_dict
 
 
-def _write_managed_yaml(path, body):
+def _write_managed_yaml(path, template, value):
     """Create or refresh Mix-managed Rime YAML without overwriting custom user edits."""
-    marker = "# mix-managed\n"
-    if path.exists():
-        try:
-            existing = path.read_text(encoding="utf-8")
-        except OSError:
-            return False
-        if not existing.startswith(marker):
-            # Upgrade legacy minimal Mix-generated files cleanly, never touch user customizations.
-            legacy = {
-                "patch:\n  schema_list:\n    - schema: pinyin_simp\n",
-                'patch:\n  "translator/enable_user_dict": false\n',
-            }
-            if existing not in legacy:
-                return False
-    content = marker + body
+    template = "# mix-managed\n" + template
+    content = template.format(value)
+    legacy = {
+        "default.custom.yaml": "patch:\n  schema_list:\n    - schema: pinyin_simp\n",
+        "pinyin_simp.custom.yaml": 'patch:\n  "translator/enable_user_dict": false\n',
+    }
+    variants = ("true", "false") if path.name == "pinyin_simp.custom.yaml" else (5, 7, 9)
+    temporary = None
     try:
-        if path.exists() and path.read_text(encoding="utf-8") == content:
-            return False
-        path.write_text(content, encoding="utf-8")
+        if path.exists():
+            existing = path.read_text(encoding="utf-8")
+            if existing == content:
+                return False
+            # A user may have extended the generated file but kept its header.
+            if existing != legacy.get(path.name) and existing not in {template.format(v) for v in variants}:
+                return False
+        with NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(content)
+        temporary.replace(path)
         return True
-    except OSError:
+    except (OSError, UnicodeError):
         return False
+    finally:
+        if temporary:
+            with suppress(OSError):
+                temporary.unlink()
+
+
+def _incomplete_schema(directory):
+    """Check only Rime's compiled files. Never touch source patches or userdb."""
+    incomplete = False
+    for name in ("default.yaml", "pinyin_simp.schema.yaml", "pinyin_simp.table.bin", "pinyin_simp.prism.bin"):
+        path = directory / name
+        try:
+            if path.stat().st_size:
+                continue
+            # Rime 1.2.9 tries to memory-map even a zero-length cache during
+            # maintenance. Only discard empty binaries left by interrupted builds.
+            if name.endswith(".bin"):
+                path.unlink()
+        except OSError:
+            pass
+        incomplete = True
+    return incomplete
 
 
 def configure(profile):
@@ -92,34 +117,37 @@ def configure(profile):
     candidate_count, user_dict = _ui_prefs(profile)
     # Configure horizontal multi-candidate layout & local user frequency learning.
     changed = False
-    for name, body in (
+    for name, template, value in (
         ("default", (
             "patch:\n"
             "  schema_list:\n"
             "    - schema: pinyin_simp\n"
-            f"  menu/page_size: {candidate_count}\n"
-        )),
+            "  menu/page_size: {}\n"
+        ), candidate_count),
         ("PIME", (
             "patch:\n"
             "  style/horizontal: true\n"
-            f"  style/candidate_per_row: {candidate_count}\n"
+            "  style/candidate_per_row: {}\n"
             '  style/font_face: "Microsoft YaHei UI"\n'
             "  style/font_point: 13\n"
             "  style/candidate_use_cursor: true\n"
-        )),
+        ), candidate_count),
         ("pinyin_simp", (
             "patch:\n"
-            f'  "translator/enable_user_dict": {"true" if user_dict else "false"}\n'
-        )),
+            '  "translator/enable_user_dict": {}\n'
+        ), "true" if user_dict else "false"),
     ):
-        changed |= _write_managed_yaml(directory / f"{name}.custom.yaml", body)
-    if changed:
-        # Trigger Rime re-deploy of compiled schema/config while preserving userdb.
-        for compiled in ("default.yaml", "PIME.yaml", "pinyin_simp.schema.yaml", "pinyin_simp.prism.bin"):
-            with suppress(OSError):
-                (directory / compiled).unlink()
+        changed |= _write_managed_yaml(directory / f"{name}.custom.yaml", template, value)
 
     sys.path.insert(0, str(BASE))
+    if _incomplete_schema(directory) or changed:
+        # PIME assumes a deployed profile as soon as *any* .bin exists.
+        # Force maintenance before creating a session, keeping valid dictionaries
+        # available if an upgrade is interrupted. Importing rime_ime initializes Rime.
+        from input_methods.rime.rime_ime import rime
+        if rime.start_maintenance(True):
+            rime.join_maintenance_thread()
+        rime.deploy_config_file(b"PIME.yaml", b"config_version")
     from input_methods.mix_translation.mix_control import follow
     follow(profile)
     from serviceManager import TextServiceManager

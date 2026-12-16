@@ -105,14 +105,11 @@ class TranslationTextService(RimeTextService):
         try:
             from .candidate_window import get_hud
             hud = get_hud()
-            anchor = hud.can_anchor(self._target)
-            if not anchor:
-                hud.hide()
+            if not hud.can_anchor(self._target):
                 return False
             has_prev, has_next = self._rime_page_flags()
             shown = hud.show_candidates(
                 editor=self._target,
-                anchor=anchor,
                 candidates=list(self.candidateList),
                 cursor=getattr(self, "candidateCursor", 0),
                 preedit=self.spelling or self.compositionString,
