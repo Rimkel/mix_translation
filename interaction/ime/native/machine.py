@@ -123,8 +123,17 @@ def repair():
         raise RuntimeError("Machine profile could not be enabled")
 
 
+def _notify_branding():
+    """Refresh only the registered icon file. The caller also refreshes TSF."""
+    notify = ctypes.WinDLL("shell32", winmode=0x800).SHChangeNotify
+    notify.argtypes = [ctypes.c_long, ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_void_p]
+    notify.restype = None
+    # SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT
+    notify(0x2000, 0x3005, str(ROOT / package.BRANDING), None)
+
+
 def update(expected):
-    """Update the local service and test host. Keep registered binaries intact."""
+    """Update the local service, test host and icon. Keep signed binaries intact."""
     old = check_owner()
     state = tsf.status()
     if (not state["registered"] or state["active"] or state["foreign_profiles"]
@@ -144,11 +153,13 @@ def update(expected):
         k not in allowed and (k not in old or old[k] != v) for k, v in new.items()
     ):
         raise RuntimeError("Runtime change requires a fresh installation")
-    # Preserve the existing branding assembly unless the source icon itself changed.
     if package.BRANDING not in old:
         raise RuntimeError("Missing embedded icon. Reinstall with this version.")
-    icon_key = package.PLUGIN + "/icon.ico"
-    if old.get(icon_key) == new.get(icon_key):
+    # Some upgrades installed the new plugin ICO but kept the old Rime DLL.
+    # Windows uses the actual DLL resources at the registered IconFile path.
+    if package.ICON not in new:
+        raise RuntimeError("Missing Mix icon")
+    if old.get(package.ICON) == new[package.ICON] and package.branding_matches(ROOT):
         new[package.BRANDING] = old[package.BRANDING]
     changed = [k for k in new if old.get(k) != new[k]]
     # Store rollback copies in memory. Only the files above are eligible.
@@ -166,6 +177,8 @@ def update(expected):
                 backups[path] = backup
                 dest.write(data)
             package.verify(path, new[name])
+        if not package.branding_matches(ROOT):
+            raise RuntimeError("Updated branding does not match the Mix icon")
         with temp.open("x", encoding="utf-8") as output:
             json.dump(new, output, indent=2)
         temp.replace(ROOT / OWNER)
@@ -177,6 +190,8 @@ def update(expected):
             elif path.read_bytes() != data:
                 path.write_bytes(data)
         raise
+    if package.BRANDING in changed:
+        _notify_branding()
 
 
 def uninstall():

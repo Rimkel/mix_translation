@@ -14,7 +14,8 @@ from time import monotonic
 from .gdiplus_hud import (
     FontSet,
     LayeredSurface,
-    caret_anchor,
+    caret_cache,
+    editor_anchor,
     measure_text,
     monitor_metrics,
     place_near_caret,
@@ -33,9 +34,9 @@ def _detect_kind(header: str, body: str) -> str:
     combined = header + " " + body
     if any(word in combined for word in ("失败", "无法", "错误", "超时", "无效", "未保存", "不可用", "占用")):
         return "danger"
-    if "快捷翻译" in header or "已保存默认快译语言" in combined:
+    if "快捷翻译" in (header or body) or "已保存默认快译语言" in combined:
         return "quick"
-    if "回复" in header or "智能" in header:
+    if "回复" in (header or body) or "智能" in (header or body):
         return "smart"
     return "accent"
 
@@ -133,12 +134,13 @@ def render_preview_surface(
                     footer_w += fw
 
         top_w = badge_w + (round(16 * s) + timer_pill_w if timer_text else 0.0)
-        inner_w = max(top_w, bw, min(footer_w, content_max_w), round(220 * s))
+        dot_space = 0 if is_card else round(14 * s)
+        inner_w = max(top_w, bw + dot_space, min(footer_w, content_max_w), round(220 * s))
         inner_w = min(inner_w, content_max_w)
 
         # Re-measure body height at exact chosen inner_w if wrapped.
         with LayeredSurface(4, 4) as scratch:
-            bw, bh = measure_text(scratch.gfx, fonts, body, body_px, bold=is_card, max_width=inner_w)
+            bw, bh = measure_text(scratch.gfx, fonts, body, body_px, bold=is_card, max_width=inner_w - dot_space)
 
         gap_top = round(12 * s) if header else 0
         gap_bot = round(12 * s) if footer else 0
@@ -260,9 +262,11 @@ def show_preview(message, editor, stopped, active, shown, duration, *, theme=Non
         theme = theme or t_default
         color_mode = color_mode or m_default
 
-    anchor = caret_anchor(editor.hwnd, focus_hwnd=getattr(editor, "focus", None))
     if not active():
         return
+    anchor, refine = editor_anchor(editor)
+    if refine:
+        caret_cache.request(editor)
 
     hwnd = None
     try:
@@ -288,7 +292,7 @@ def show_preview(message, editor, stopped, active, shown, duration, *, theme=Non
                     raise ValueError("preview would be clipped")
                 x, y = place_near_caret(
                     editor.hwnd, surface.width, surface.height,
-                    anchor=anchor, gap=round(10 * scale), shadow_margin=round(10 * scale),
+                    anchor=anchor, gap=round(10 * scale) + 5, shadow_margin=round(10 * scale),
                 )
                 if not surface.present(hwnd, x, y):
                     raise OSError("UpdateLayeredWindow failed")
@@ -296,6 +300,8 @@ def show_preview(message, editor, stopped, active, shown, duration, *, theme=Non
         paint(float(duration))
         if not active():
             return
+        from .candidate_window import get_hud
+        get_hud().dismiss_notice(editor)
         user.ShowWindow(parent, _SW_SHOWNOACTIVATE)
         if not user.IsWindowVisible(parent):
             raise OSError("hidden preview")
@@ -311,6 +317,9 @@ def show_preview(message, editor, stopped, active, shown, duration, *, theme=Non
             if not user.IsWindowVisible(parent) or not active():
                 break
             now = monotonic()
+            if refine and (new_anchor := caret_cache.read(editor)):
+                anchor, refine = new_anchor, False
+                paint(deadline - now)
             # Refresh countdown bar & timer badge smoothly every ~0.25s for cards.
             if "\n" in message and now - last_paint >= 0.25:
                 rem = max(0.0, deadline - now)

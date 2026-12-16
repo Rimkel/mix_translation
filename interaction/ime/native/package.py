@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from urllib.request import urlopen
@@ -23,14 +24,95 @@ SIGNED = {
 BACKENDS = [dict(name="python", command=r"python\python3\python.exe",
                  workingDir="python", params="-B -X utf8 server.py")]
 PLUGIN = "python/input_methods/mix_translation"
+ICON = PLUGIN + "/icon.ico"
 BRANDING = "MixBrand.dll"
 EDITOR = "MixEditor.exe"
 
 
+def same_editor_build(installed, expected):
+    """Compare the test editor across .NET Framework csc invocations.
+
+    Used only for reporting updates after verifying the installed manifest.
+    Never use this comparison to authorize installation or execution.
+    """
+    left, right = installed.read_bytes(), expected.read_bytes()
+    if left == right:
+        return True
+    if len(left) != len(right) or not right.startswith(b"MZ"):
+        return False
+    try:
+        pe, = struct.unpack_from("<I", right, 0x3c)
+        if right[pe:pe + 4] != b"PE\0\0":
+            return False
+        timestamp = pe + 8
+        # This compiler emits a single module identifier in the #GUID stream.
+        metadata = right.index(b"BSJB", timestamp + 4)
+        stream = right.index(b"#GUID\0", metadata + 20, metadata + 256)
+        offset, length = struct.unpack_from("<II", right, stream - 8)
+        guid = metadata + offset
+        if length != 16 or not stream + 8 <= guid <= len(right) - length:
+            return False
+    except (ValueError, struct.error):
+        return False
+    return (left[:timestamp] == right[:timestamp]
+            and left[timestamp + 4:guid] == right[timestamp + 4:guid]
+            and left[guid + length:] == right[guid + length:])
+
+
+def branding_matches(root):
+    """Compare every /win32icon frame in the TSF resource DLL with Mix's ICO.
+
+    The compiler assigns a new assembly ID each time. Comparing DLL hashes would
+    rewrite a potentially in-use DLL even when the artwork is unchanged.
+    """
+    import ctypes as ct
+    icon = (root / ICON).read_bytes()
+    if len(icon) < 6:
+        return False
+    reserved, kind, count = struct.unpack_from("<HHH", icon)
+    if reserved or kind != 1 or not count or 6 + count * 16 > len(icon):
+        return False
+    kernel = ct.WinDLL("kernel32", winmode=0x800)
+    for fn in (kernel.LoadLibraryExW, kernel.FindResourceW, kernel.LoadResource, kernel.LockResource):
+        fn.restype = ct.c_void_p
+    kernel.SizeofResource.restype = ct.c_uint32
+    # LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE.
+    # No imports or executable code from the branding assembly are run.
+    module = ct.c_void_p(kernel.LoadLibraryExW(str((root / BRANDING).absolute()), None, 0x60))
+    if not module:
+        return False
+
+    def resource(kind, number, size):
+        key = ct.c_void_p(kernel.FindResourceW(module, ct.c_void_p(number), ct.c_void_p(kind)))
+        if not key or kernel.SizeofResource(module, key) != size:
+            return None
+        data = ct.c_void_p(kernel.LoadResource(module, key))
+        address = kernel.LockResource(data) if data else None
+        return ct.string_at(address, size) if address else None
+
+    try:
+        # .NET Framework csc emits one RT_GROUP_ICON under IDI_APPLICATION.
+        # Its entries refer to RT_ICON ids instead of offsets into the .ico.
+        group = resource(14, 32512, 6 + count * 14)
+        if not group or group[:6] != icon[:6]:
+            return False
+        for i in range(count):
+            src, dst = 6 + i * 16, 6 + i * 14
+            if icon[src:src + 12] != group[dst:dst + 12]:
+                return False
+            size, offset = struct.unpack_from("<II", icon, src + 8)
+            index, = struct.unpack_from("<H", group, dst + 12)
+            if not size or offset + size > len(icon) or resource(3, index, size) != icon[offset:offset + size]:
+                return False
+        return True
+    finally:
+        kernel.FreeLibrary(module)
+
+
 def build_resources():
-    """Embed the upstream Rime icon in a DLL without modifying signed binaries."""
+    """Embed Mix artwork in a separate DLL without modifying signed binaries."""
     compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-    icon = CACHE / PLUGIN / "icon.ico"
+    icon = CACHE / ICON
     output = CACHE / BRANDING
     source = CACHE / "brand.cs"
     source.write_text("// Mix Translation. Icon resources only.\n", encoding="ascii")
@@ -39,8 +121,8 @@ def build_resources():
                    env=dict(os.environ, TMP=str(CACHE), TEMP=str(CACHE)))
     import ctypes
     extract = ctypes.WinDLL("shell32", winmode=0x800).ExtractIconExW
-    if extract(str(output), -1, None, None, 0) != 1:
-        raise RuntimeError("Expected one branding icon in " + str(output))
+    if extract(str(output), -1, None, None, 0) != 1 or not branding_matches(CACHE):
+        raise RuntimeError("Expected the Mix icon in " + str(output))
     subprocess.run([str(compiler), "/nologo", "/target:winexe", "/platform:x64",
                     "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll",
                     "/out:" + str(CACHE / EDITOR), "/win32icon:" + str(icon),
@@ -121,6 +203,8 @@ def build():
             raise RuntimeError("安装包清单不匹配")
         for name, source in sources.items():
             verify(source, values[name])
+        if not branding_matches(CACHE):
+            raise RuntimeError("安装包的输入法图标与 Mix 图标不一致")
         return digest(manifest)
     subprocess.run([sys.executable, "-B", str(HERE.parent / "prepare.py")], check=True)
     extract()
@@ -148,6 +232,8 @@ def deploy(destination, expected):
             target.parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(source, target)
             verify(target, manifest[name])
+        if not branding_matches(destination):
+            raise RuntimeError("Installed branding does not match the Mix icon")
         shutil.copyfile(path, destination / "mix-manifest.json")
         verify(destination / "mix-manifest.json", expected)
     except Exception:

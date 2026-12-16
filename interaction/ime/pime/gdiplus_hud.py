@@ -198,8 +198,8 @@ def monitor_metrics(hwnd: int) -> tuple[wt.RECT, float]:
 def caret_anchor(hwnd: int, focus_hwnd: int | None = None) -> tuple[int, int, int] | None:
     """Use only Win32 GUI state. The editor may be waiting for this TSF reply.
 
-    MSAA/UI Automation queries can synchronously call back into the waiting
-    editor. When no Win32 caret is available, let TSF position its own list.
+    Querying the editor here can block both ends of the TSF call. Geometry
+    from accessibility providers is resolved separately after presentation.
     """
     from .focus import _GuiThreadInfo
 
@@ -219,6 +219,135 @@ def caret_anchor(hwnd: int, focus_hwnd: int | None = None) -> tuple[int, int, in
             and user.ClientToScreen(caret, ct.byref(bottom))):
         return top.x, top.y, bottom.y
     return None
+
+
+def _accessible_caret(hwnd):
+    """Ask only for OBJID_CARET geometry, never a text range or document.
+
+    Runs on a disposable background worker. IAccessible derives from IDispatch.
+    accLocation takes a VARIANT by value, 16 bytes on x86 and 24 on x64.
+    """
+    from uuid import UUID
+
+    class Variant(ct.Structure):
+        _fields_ = [("vt", ct.c_ushort), ("reserved", ct.c_ushort * 3),
+                    ("value", ct.c_void_p * 2)]
+
+    get = ct.WinDLL("oleacc", winmode=0x800).AccessibleObjectFromWindow
+    get.argtypes = [wt.HWND, wt.DWORD, ct.c_void_p, ct.POINTER(ct.c_void_p)]
+    get.restype = ct.c_long
+    iid = ct.create_string_buffer(UUID("618736E0-3C3D-11CF-810C-00AA00389B71").bytes_le)
+    obj = ct.c_void_p()
+    if get(hwnd, 0xFFFFFFF8, iid, ct.byref(obj)) != 0 or not obj:
+        return None
+    table = ct.cast(obj, ct.POINTER(ct.POINTER(ct.c_void_p))).contents
+    try:
+        coords = [ct.c_long() for _ in range(4)]
+        location = ct.WINFUNCTYPE(ct.c_long, ct.c_void_p, *([ct.POINTER(ct.c_long)] * 4),
+                                  Variant)(table[22])
+        if location(obj, *(ct.byref(n) for n in coords), Variant(vt=3)) == 0:
+            x, y, w, h = (n.value for n in coords)
+            if 0 <= w <= 128 and 1 <= h <= 320:
+                return x, y, y + h
+    finally:
+        ct.WINFUNCTYPE(ct.c_ulong, ct.c_void_p)(table[2])(obj)
+    return None
+
+
+def _editor_rect(hwnd):
+    rect = wt.RECT()
+    if not _user32().GetWindowRect(wt.HWND(hwnd), ct.byref(rect)):
+        return None
+    if rect.right > rect.left and rect.bottom > rect.top:
+        return rect
+    return None
+
+
+class _CaretCache:
+    """One in-flight lookup and one replaceable request, neither holds text."""
+
+    def __init__(self):
+        self._lock = threading.Condition()
+        self._active = False
+        self._next = self._last = None
+
+    def read(self, editor):
+        from time import monotonic
+        last = self._last
+        if last and last[0] == editor and monotonic() - last[1] < 0.8:
+            return last[2]
+        return None
+
+    def request(self, editor):
+        from time import monotonic
+        with self._lock:
+            self._next = (editor, monotonic())
+            if self._active:
+                self._lock.notify()
+                return
+            self._active = True
+        try:
+            threading.Thread(target=self._resolve, name="MixCaret", daemon=True).start()
+        except (RuntimeError, OSError):
+            with self._lock:
+                self._active = False
+
+    def _resolve(self):
+        from time import monotonic
+        from .focus import current_target
+        initialized = False
+        idle = False
+        try:
+            ole = ct.WinDLL("ole32", winmode=0x800)
+            initialized = ole.CoInitializeEx(None, 0) in (0, 1)
+            if not initialized:
+                return
+            user = _user32()
+            if hasattr(user, "SetThreadDpiAwarenessContext"):
+                user.SetThreadDpiAwarenessContext(ct.c_void_p(-4))
+            while True:
+                with self._lock:
+                    if not self._lock.wait_for(lambda: self._next is not None, timeout=5):
+                        idle = True
+                        self._active = False
+                        return
+                    request, self._next = self._next, None
+                editor, started = request
+                for hwnd in dict.fromkeys((editor.focus, editor.hwnd)):
+                    if monotonic() - started > 0.35 or current_target() != editor:
+                        break
+                    anchor = _accessible_caret(hwnd)
+                    if anchor:
+                        rect = _editor_rect(editor.hwnd)
+                        x, top, bot = anchor
+                        if (rect and rect.left <= x <= rect.right and rect.top <= top < bot <= rect.bottom
+                                and monotonic() - started <= 0.35 and current_target() == editor):
+                            self._last = (editor, started, anchor)
+                            break
+        except (OSError, ValueError, AttributeError):
+            pass  # A missing accessibility provider leaves the local placement intact.
+        finally:
+            if initialized:
+                ole.CoUninitialize()
+            if not idle:
+                with self._lock:
+                    self._active = False
+
+
+caret_cache = _CaretCache()
+
+
+def editor_anchor(editor):
+    """Use a real caret, recent position, or a compact editor's own bounds."""
+    anchor = caret_anchor(editor.hwnd, editor.focus)
+    if anchor:
+        return anchor, False
+    anchor = caret_cache.read(editor)
+    if not anchor and editor.focus != editor.hwnd:
+        rect = _editor_rect(editor.focus)
+        if rect and 12 <= rect.bottom - rect.top <= 180:
+            anchor = (rect.left + 8, rect.top, rect.bottom)
+    return anchor, True
 
 
 def place_near_caret(

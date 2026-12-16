@@ -1,7 +1,8 @@
 """Custom GDI+ glassmorphic horizontal candidate HUD for Mix Translation IME.
 
-The renderer runs on its own Win32 thread. A missing caret, failed render or
-late frame leaves the native PIME horizontal candidate bar enabled.
+The renderer runs on its own Win32 thread. Apps without a system caret get
+the same HUD docked to the editor until a more precise location is available.
+Only a failed or late render leaves the native PIME candidate bar enabled.
 """
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ from time import monotonic
 from .gdiplus_hud import (
     FontSet,
     LayeredSurface,
-    caret_anchor,
+    caret_cache,
+    editor_anchor,
     measure_text,
     monitor_metrics,
     place_near_caret,
@@ -249,6 +251,7 @@ class _Frame:
         self.until = until
         self.done = threading.Event()
         self.visible = False
+        self.placement = None
 
     def active(self):
         from .focus import current_target
@@ -264,13 +267,15 @@ class CandidateHud:
         self._tid = None
         self._started = False
 
-    def can_anchor(self, editor) -> tuple[int, int, int] | None:
-        if os.name != "nt" or not getattr(editor, "hwnd", None):
-            return None
-        try:
-            return caret_anchor(editor.hwnd, focus_hwnd=editor.focus)
-        except OSError:
-            return None
+    def prepare(self):
+        """Create the hidden renderer outside the first key's time budget."""
+        if os.name != "nt":
+            return
+        with self._lock:
+            if self._started:
+                return
+            self._started = True
+        threading.Thread(target=self._run, name="MixCandidateHud", daemon=True).start()
 
     def show_candidates(
         self,
@@ -293,6 +298,18 @@ class CandidateHud:
             has_prev=has_prev, has_next=has_next, theme=theme, color_mode=color_mode,
         )
         frame = _Frame(editor, content)
+        return self._show(frame)
+
+    def notice(self, message, editor, duration, *, theme, color_mode):
+        content = dict(message=message, theme=theme, color_mode=color_mode)
+        return self._show(_Frame(editor, content, until=monotonic() + duration))
+
+    def dismiss_notice(self, editor):
+        frame = self._frame
+        if frame and frame.editor == editor and "message" in frame.content:
+            self.hide(frame)
+
+    def _show(self, frame):
         # Posting a message does not prove that a layered window was painted.
         # Bound the local render acknowledgement to less than one 60 Hz frame,
         # including startup. Never wait for another process or the editor.
@@ -305,18 +322,17 @@ class CandidateHud:
         return False
 
     def flash_mode(self, label: str, editor, *, theme: str = "ink_jade", color_mode: str = "dark"):
-        anchor = self.can_anchor(editor)
-        if anchor:
+        if editor:
             content = dict(label=label, theme=theme, color_mode=color_mode)
             self._submit(_Frame(editor, content, until=monotonic() + 0.65))
 
     def _submit(self, frame):
-        if os.name != "nt":
+        if os.name != "nt" or not getattr(frame.editor, "hwnd", None):
             return False
         with self._lock:
             previous = self._frame
             if previous is not None:
-                if previous.until is None and frame.until is not None:
+                if previous.until is None and "label" in frame.content:
                     return False
                 previous.done.set()
             self._frame = frame
@@ -327,10 +343,11 @@ class CandidateHud:
             return True  # The window thread reads the latest frame at startup.
         return self._poke()
 
-    def hide(self, expected=None):
+    def hide(self, expected=None, *, keep_flash=False):
         with self._lock:
             frame = self._frame
-            if frame is None or (expected is not None and frame is not expected):
+            if (frame is None or (expected is not None and frame is not expected)
+                    or (keep_flash and "label" in frame.content)):
                 return
             self._frame = None
             frame.done.set()
@@ -359,6 +376,10 @@ class CandidateHud:
         parent = wt.HWND(hwnd)
         self._tid = kernel.GetCurrentThreadId()
         try:
+            # Load fonts and GDI+ on this thread before the first composition.
+            if self._frame is None:
+                with render_mode_flash_surface("中"):
+                    pass
             self._render(user, parent)
             while user.GetMessageW(ct.byref(msg), None, 0, 0) > 0:
                 if msg.message == _WM_APP_UPDATE:
@@ -381,6 +402,18 @@ class CandidateHud:
                 self.hide(frame)
             user.KillTimer(parent, _TIMER_FOCUS)
             user.ShowWindow(parent, _SW_HIDE)
+        elif frame.placement:
+            width, height, margin, before = frame.placement
+            anchor = caret_cache.read(frame.editor)
+            if anchor and anchor != before:
+                try:
+                    x, y = place_near_caret(frame.editor.hwnd, width, height, anchor=anchor,
+                                            gap=margin + 5, shadow_margin=margin)
+                    if frame is self._frame and frame.active():
+                        user.SetWindowPos(parent, None, x, y, 0, 0, 0x0015)  # no activate, resize or reorder
+                        frame.placement = (width, height, margin, anchor)
+                except OSError:
+                    pass
 
     def _render(self, user, parent):
         with self._lock:
@@ -392,27 +425,35 @@ class CandidateHud:
         if frame.done.is_set():
             return
         shown = False
+        refine = False
         try:
             if not frame.active():
                 return
             hwnd = frame.editor.hwnd
-            # This thread uses per-monitor DPI coordinates, unlike some PIME
-            # hosts. Reject a stale caret instead of painting at its old HWND.
-            anchor = self.can_anchor(frame.editor)
-            if anchor is None:
-                return
+            # All geometry is in the renderer's per-monitor DPI context.
+            anchor, refine = editor_anchor(frame.editor)
             area, scale = monitor_metrics(hwnd)
             if frame.until is None:
                 margin = round(8 * scale)
                 surface = render_candidate_surface(
                     **frame.content, scale=scale, max_width=area.right - area.left - 32,
                 )
+            elif "message" in frame.content:
+                from .preview_window import render_preview_surface
+                margin = round(10 * scale)
+                surface = render_preview_surface(
+                    **frame.content, scale=scale, max_width=min(round(720 * scale), area.right - area.left - 32),
+                )
             else:
                 margin = round(6 * scale)
                 surface = render_mode_flash_surface(**frame.content, scale=scale)
             with surface:
+                if surface.width > area.right - area.left or surface.height > area.bottom - area.top:
+                    return
                 x, y = place_near_caret(hwnd, surface.width, surface.height,
-                                        anchor=anchor, gap=margin, shadow_margin=margin)
+                                        anchor=anchor, gap=margin + 5, shadow_margin=margin)
+                if refine:
+                    frame.placement = (surface.width, surface.height, margin, anchor)
                 if frame.done.is_set() or not frame.active() or not surface.present(parent.value, x, y):
                     return
                 user.ShowWindow(parent, _SW_SHOWNOACTIVATE)
@@ -431,6 +472,9 @@ class CandidateHud:
                 user.KillTimer(parent, _TIMER_FOCUS)
                 user.ShowWindow(parent, _SW_HIDE)
             frame.done.set()
+        if shown and refine:
+            # A slow editor never holds the first paint, TSF or the next key.
+            caret_cache.request(frame.editor)
 
 
 _hud = CandidateHud()

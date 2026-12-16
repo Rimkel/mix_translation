@@ -359,13 +359,13 @@ def native(service):
 
 
 @pytest.mark.parametrize("translation", [False, True])
-@pytest.mark.parametrize("display", ["no_caret", "failed", "visible"])
+@pytest.mark.parametrize("display", ["disabled", "failed", "visible"])
 def test_only_a_visible_custom_window_can_suppress_the_native_list(native, monkeypatch, translation, display):
     native._offline_fixture = False
     native.translation_mode = translation
     native._target = native.current_target()
     hud = Mock()
-    hud.can_anchor.return_value = None if display == "no_caret" else (1, 2, 3)
+    native._ui_settings = lambda: ("ink_jade", "dark", 7, display != "disabled")
     hud.show_candidates.return_value = display == "visible"
     monkeypatch.setitem(sys.modules, "input_methods.mix_translation.candidate_window",
                         SimpleNamespace(get_hud=lambda: hud))
@@ -382,10 +382,10 @@ def test_only_a_visible_custom_window_can_suppress_the_native_list(native, monke
     assert "commitString" not in native.currentReply
     assert native.currentReply["showCandidates"] is (display != "visible")
     if display == "visible":
-        assert not native.currentReply["candidateList"]
+        assert "candidateList" not in native.currentReply
     else:
         assert native.currentReply["candidateList"][0].startswith("你")
-    if display == "no_caret":
+    if display == "disabled":
         hud.show_candidates.assert_not_called()
 
 

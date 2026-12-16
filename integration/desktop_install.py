@@ -179,9 +179,17 @@ def main(action):
             raise RuntimeError("请检查输入法启用状态")
         import package
         installed = manage.machine.check_owner()
+        for name, digest in installed.items():
+            package.verify(manage.ROOT / name, digest)
         for name, file in package.files().items():
             if name != package.BRANDING and installed.get(name) != package.digest(file):
+                if name == package.EDITOR and package.same_editor_build(manage.ROOT / name, file):
+                    continue
                 raise RuntimeError("系统输入法需要更新")
+        # Rebuilding the resource DLL changes the assembly ID. Match the
+        # actual registered artwork, not the build-specific container hash.
+        if not package.branding_matches(manage.ROOT):
+            raise RuntimeError("Windows 输入法图标与 Mix 图标不一致，请重新运行 MixSetup.cmd 更新")
         # A generated binding with no draft checks the installed x86 client's
         # view of the same instance. Avoid disturbing another publisher.
         from integration.native_session import native_session

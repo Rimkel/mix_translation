@@ -75,11 +75,11 @@ class TranslationTextService(RimeTextService):
                 pass
         return "ink_jade", "dark", 7, False
 
-    def _hide_hud(self):
+    def _hide_hud(self, *, keep_flash=False):
         if self.native and not self._offline_fixture:
             try:
                 from .candidate_window import get_hud
-                get_hud().hide()
+                get_hud().hide(keep_flash=keep_flash)
             except Exception:
                 pass
 
@@ -100,19 +100,21 @@ class TranslationTextService(RimeTextService):
 
     def _render_custom_hud(self, *, badge, badge_kind, draft_text=""):
         theme, color_mode, _, custom_hud = self._ui_settings()
-        if not custom_hud or not self.native or self._offline_fixture:
+        if (not custom_hud or not self.native or self._offline_fixture or self._target is None
+                or getattr(self.client, "isUiLess", False) or getattr(self.client, "isConsole", False)):
             return False
         try:
             from .candidate_window import get_hud
             hud = get_hud()
-            if not hud.can_anchor(self._target):
-                return False
             has_prev, has_next = self._rime_page_flags()
+            preedit = self.spelling or self.compositionString
+            if preedit.isascii() and preedit.replace(" ", "").isalpha():
+                preedit = preedit.replace(" ", "'")
             shown = hud.show_candidates(
                 editor=self._target,
                 candidates=list(self.candidateList),
                 cursor=getattr(self, "candidateCursor", 0),
-                preedit=self.spelling or self.compositionString,
+                preedit=preedit,
                 badge=badge,
                 badge_kind=badge_kind,
                 draft_text=draft_text,
@@ -123,7 +125,10 @@ class TranslationTextService(RimeTextService):
             )
             if shown:
                 self.currentReply["showCandidates"] = False
-                self.currentReply["candidateList"] = []
+                # Even an empty list makes PIME construct a native candidate
+                # window. Hide the previous list without requesting another.
+                self.currentReply.pop("candidateList", None)
+                self.currentReply.pop("candidateCursor", None)
                 return True
         except Exception:
             pass
@@ -134,7 +139,7 @@ class TranslationTextService(RimeTextService):
             if not self._render_custom_hud(badge="中 · Mix", badge_kind="accent"):
                 self._hide_hud()
         else:
-            self._hide_hud()
+            self._hide_hud(keep_flash=True)
 
     def createSession(self):
         had_session = bool(self.session_id)
@@ -211,6 +216,14 @@ class TranslationTextService(RimeTextService):
 
     def onActivate(self):
         super().onActivate()
+        if (self.native and not self._offline_fixture and self._ui_settings()[-1]
+                and not getattr(self.client, "isUiLess", False)
+                and not getattr(self.client, "isConsole", False)):
+            try:
+                from .candidate_window import get_hud
+                get_hud().prepare()
+            except Exception:
+                pass  # The native renderer remains available.
         # A fresh TSF client can inherit a closed keyboard at logon. Request
         # opening once per connection and wait for Windows to acknowledge it.
         # Neither reactivation nor a later Ctrl+Space should undo a user choice.
@@ -278,9 +291,12 @@ class TranslationTextService(RimeTextService):
     def processKey(self, keyEvent, isUp=False):
         # Upstream logs every key. Keep keystrokes local and off PIME's RPC stream.
         self.createSession()
+        mode_key = keyEvent.keyCode in (VK_SHIFT, 0xA0, 0xA1, 0x14)
+        if mode_key and not isUp and self.native and not self._offline_fixture and self.session_id:
+            self._ascii_state = bool(rime.get_option(self.session_id, b"ascii_mode"))
         handled = bool(rime.process_key(self.session_id, translateKeyCode(keyEvent),
                                          translateModifiers(keyEvent, isUp)))
-        if self.native and isUp and keyEvent.keyCode in (VK_SHIFT, 0xA0, 0xA1, 0x14):
+        if self.native and isUp and mode_key:
             self.updateLangStatus()
             if not self._offline_fixture and not self.translation_mode and self.session_id:
                 try:
@@ -325,6 +341,16 @@ class TranslationTextService(RimeTextService):
     def showMessage(self, message, duration=3):
         if self.native and self.translation_mode:
             self.currentReply["showCandidates"] = False
+            if self._target and not self._offline_fixture and not self.showCandidates:
+                try:
+                    from .candidate_window import get_hud
+                    theme, mode, _, enabled = self._ui_settings()
+                    if enabled and get_hud().notice(message, self._target, duration,
+                                                    theme=theme, color_mode=mode):
+                        self.hideMessage()
+                        return
+                except Exception:
+                    pass
         super().showMessage(message, duration)
 
     def _preview(self):
@@ -540,8 +566,9 @@ class TranslationTextService(RimeTextService):
                 self._pending = Preview(self._session, self.draft, self._target, language=self._language,
                                         smart=self._smart, choice=choice,
                                         retry_key=self._keys["preview"], confirm_key=self._keys["confirm"])
-                self.showMessage(("正在翻译" if self._session else "正在启动翻译服务")
-                                 + "，完成后自动预览  ·  Esc 取消", 4)
+                if not self._pending.future.done():
+                    self.showMessage(("正在翻译" if self._session else "正在启动翻译服务")
+                                     + "，完成后自动预览  ·  Esc 取消", 4)
                 return
             if not self._pending.poll():
                 self.showMessage("正在翻译，完成后自动预览", 2)
