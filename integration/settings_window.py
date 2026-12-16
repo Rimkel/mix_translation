@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QRadioButton,
     QScrollArea,
     QSlider,
     QSpinBox,
@@ -309,6 +308,15 @@ def _build_qss(pal: dict) -> str:
     """
 
 
+def _form(*, grow=True) -> QFormLayout:
+    form = QFormLayout()
+    form.setHorizontalSpacing(22)
+    form.setVerticalSpacing(10)
+    if grow:
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    return form
+
+
 class SettingsWindow(QWidget):
     def __init__(self, desktop):
         super().__init__()
@@ -322,12 +330,51 @@ class SettingsWindow(QWidget):
         self._theme_code = "ink_jade"
         self._theme_tiles = {}
         self._nav_buttons = []
+        self._pages = QStackedWidget()
+        self._nav_group = QButtonGroup(self)
+        self._nav_group.setExclusive(True)
+        self._nav_group.idClicked.connect(self._pages.setCurrentIndex)
+        self._add_page("翻译与热键", "翻译与快捷键", self._translation_page)
+        self._add_page("输入与外观", "输入体验与外观主题", self._appearance_page)
+        self._add_page("智能会话", "智能会话与公屏译文", self._session_page)
+        self._add_page("高级与隐私", "高级设置与隐私说明", self._privacy_page)
+        self._nav_buttons[0].setChecked(True)
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
+        root.addWidget(self._sidebar())
+        right = QVBoxLayout()
+        right.setContentsMargins(24, 20, 24, 18)
+        right.setSpacing(14)
+        right.addWidget(self._pages, 1)
+        self._add_actions(right)
+        root.addLayout(right, 1)
+        self.reload()
 
-        # ---- Left Sidebar Navigation ----
+    def _add_page(self, label, title, populate):
+        """Bind each navigation button to the index assigned by QStackedWidget."""
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        container = QWidget()
+        content = QVBoxLayout(container)
+        content.setContentsMargins(0, 0, 8, 8)
+        content.setSpacing(14)
+        heading = QLabel(title)
+        heading.setObjectName("pageHeading")
+        content.addWidget(heading)
+        populate(content)
+        content.addStretch()
+        scroll.setWidget(container)
+
+        nav = QPushButton(label)
+        nav.setCheckable(True)
+        nav.setProperty("role", "nav")
+        nav.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._nav_group.addButton(nav, self._pages.addWidget(scroll))
+        self._nav_buttons.append(nav)
+
+    def _sidebar(self) -> QFrame:
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(222)
@@ -352,24 +399,8 @@ class SettingsWindow(QWidget):
         side_box.addLayout(brand_row)
         side_box.addSpacing(12)
 
-        self._nav_group = QButtonGroup(self)
-        self._nav_group.setExclusive(True)
-        nav_items = (
-            ("翻译与热键", 0),
-            ("输入与外观", 1),
-            ("智能会话", 2),
-            ("高级与隐私", 3),
-        )
-        for idx, (label, page_index) in enumerate(nav_items):
-            btn = QPushButton(label)
-            btn.setCheckable(True)
-            btn.setProperty("role", "nav")
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.clicked.connect(lambda _=False, i=page_index: self._pages.setCurrentIndex(i))
-            self._nav_group.addButton(btn, idx)
-            self._nav_buttons.append(btn)
-            side_box.addWidget(btn)
-        self._nav_buttons[0].setChecked(True)
+        for nav in self._nav_buttons:
+            side_box.addWidget(nav)
         side_box.addStretch()
 
         # Live status summary pill at bottom of sidebar.
@@ -388,114 +419,99 @@ class SettingsWindow(QWidget):
         self.summary = note("快捷翻译 · 英语 · 待机", role="muted")
         pill_box.addWidget(self.summary)
         side_box.addWidget(status_pill)
-        root.addWidget(sidebar)
+        return sidebar
 
-        # ---- Right Content Column ----
-        right = QVBoxLayout()
-        right.setContentsMargins(24, 20, 24, 18)
-        right.setSpacing(14)
+    def _add_actions(self, right):
+        self.feedback = note(" ", role="feedback")
+        right.addWidget(self.feedback)
 
-        self._pages = QStackedWidget()
-        right.addWidget(self._pages, 1)
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
+        actions.addWidget(button("恢复默认", lambda: self.load(defaults())))
+        actions.addStretch()
+        actions.addWidget(button("取消", self.close))
+        save = button("保存设置", self.save, role="primary")
+        save.setObjectName("save")
+        actions.addWidget(save)
+        right.addLayout(actions)
 
-        def add_scroll_page(title_text):
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            container = QWidget()
-            col = QVBoxLayout(container)
-            col.setContentsMargins(0, 0, 8, 8)
-            col.setSpacing(14)
-            head = QLabel(title_text)
-            head.setObjectName("pageHeading")
-            col.addWidget(head)
-            scroll.setWidget(container)
-            self._pages.addWidget(scroll)
-            return col
+    def _hotkey_card(self, title, instructions, names, hint=None) -> QFrame:
+        card, box = _card(title, instructions)
+        form = _form()
+        for name in names:
+            field = Recorder(name, self.notice)
+            self.fields[name] = field
+            form.addRow(ACTIONS[name], field)
+        box.addLayout(form)
+        if hint:
+            box.addWidget(note(hint))
+        return card
 
-        # -- Page 0: 翻译与热键 --
-        p0 = add_scroll_page("翻译与快捷键")
-
+    def _translation_page(self, page):
         lang_card, lang_box = _card("快捷翻译目标语言", "日常输入按暂存键即可单句翻译，也支持暂存中用 /u en、/u ja、/u ko 即时切换。")
-        lang_form = QFormLayout()
-        lang_form.setHorizontalSpacing(22)
-        lang_form.setVerticalSpacing(10)
-        lang_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        lang_form = _form()
         self.target = QComboBox()
         for code, name in LANGUAGES.items():
             self.target.addItem(name, code)
         lang_form.addRow("默认快译语言", self.target)
         lang_box.addLayout(lang_form)
-        p0.addWidget(lang_card)
+        page.addWidget(lang_card)
 
-        ime_card, ime_box = _card("输入法内快捷键", "点击按键框，按 Ctrl + 功能键（F1–F11）或 Ctrl + Alt + 字母，可加 Shift。")
-        ime_form = QFormLayout()
-        ime_form.setHorizontalSpacing(22)
-        ime_form.setVerticalSpacing(10)
-        ime_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.fields = {}
-        for name in ("toggle", "preview", "confirm"):
-            field = self.fields[name] = Recorder(name, self.notice)
-            ime_form.addRow(ACTIONS[name], field)
-        ime_box.addLayout(ime_form)
-        ime_box.addWidget(note("Esc 取消暂存；确认上屏只写入译文，仍由您自行按回车发送。"))
-        p0.addWidget(ime_card)
+        page.addWidget(self._hotkey_card(
+            "输入法内快捷键",
+            "点击按键框，按 Ctrl + 功能键（F1–F11）或 Ctrl + Alt + 字母，可加 Shift。",
+            (name for name in KEYS if name not in GLOBAL),
+            "Esc 取消暂存；确认上屏只写入译文，仍由您自行按回车发送。",
+        ))
+        page.addWidget(self._hotkey_card(
+            "桌面全局快捷键",
+            "按退格键可禁用全局快捷键；管理器退出后全局键不再生效。",
+            GLOBAL,
+        ))
 
-        glob_card, glob_box = _card("桌面全局快捷键", "按退格键可禁用全局快捷键；管理器退出后全局键不再生效。")
-        glob_form = QFormLayout()
-        glob_form.setHorizontalSpacing(22)
-        glob_form.setVerticalSpacing(10)
-        glob_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        for name in ("session", "reselect", "hide"):
-            field = self.fields[name] = Recorder(name, self.notice)
-            glob_form.addRow(ACTIONS[name], field)
-        glob_box.addLayout(glob_form)
-        p0.addWidget(glob_card)
-        p0.addStretch()
+    def _theme_tile(self, code, title) -> QFrame:
+        tile = QFrame()
+        tile.setObjectName("themeTile")
+        tile.setCursor(Qt.CursorShape.PointingHandCursor)
+        tbox = QVBoxLayout(tile)
+        tbox.setContentsMargins(12, 10, 12, 10)
+        tbox.setSpacing(6)
+        swatches = QHBoxLayout()
+        swatches.setSpacing(5)
+        for hex_color in palette(code, "dark")["swatch"]:
+            dot = QLabel()
+            dot.setFixedSize(14, 14)
+            dot.setStyleSheet(f"background:{hex_color};border-radius:7px;border:1px solid rgba(255,255,255,0.22);")
+            swatches.addWidget(dot)
+        swatches.addStretch()
+        tbox.addLayout(swatches)
+        tbox.addWidget(note(title.split(" · ")[0], role="cardTitle"))
+        tbox.addWidget(note(THEME_DESCRIPTIONS[code], role="muted"))
+        tile.mousePressEvent = lambda _e, c=code: self._select_theme(c)
+        return tile
 
-        # -- Page 1: 输入与外观 --
-        p1 = add_scroll_page("输入体验与外观主题")
-
+    def _appearance_page(self, page):
         theme_card, theme_box = _card("视觉主题与色彩模式", "三套完整设计语言覆盖设置中心、翻译预览卡、自绘候选栏与公屏悬浮窗。")
         tiles_row = QHBoxLayout()
         tiles_row.setSpacing(10)
         for code, title in THEMES.items():
-            tile = QFrame()
-            tile.setObjectName("themeTile")
-            tile.setCursor(Qt.CursorShape.PointingHandCursor)
-            tbox = QVBoxLayout(tile)
-            tbox.setContentsMargins(12, 10, 12, 10)
-            tbox.setSpacing(6)
-            swatches = QHBoxLayout()
-            swatches.setSpacing(5)
-            for hex_color in palette(code, "dark")["swatch"]:
-                dot = QLabel()
-                dot.setFixedSize(14, 14)
-                dot.setStyleSheet(f"background:{hex_color};border-radius:7px;border:1px solid rgba(255,255,255,0.22);")
-                swatches.addWidget(dot)
-            swatches.addStretch()
-            tbox.addLayout(swatches)
-            tbox.addWidget(note(title.split(" · ")[0], role="cardTitle"))
-            tbox.addWidget(note(THEME_DESCRIPTIONS[code], role="muted"))
-            tile.mousePressEvent = lambda _e, c=code: self._select_theme(c)
+            tile = self._theme_tile(code, title)
             self._theme_tiles[code] = tile
             tiles_row.addWidget(tile, 1)
         theme_box.addLayout(tiles_row)
 
-        mode_form = QFormLayout()
-        mode_form.setHorizontalSpacing(22)
-        mode_form.setVerticalSpacing(10)
+        mode_form = _form(grow=False)
         self.color_mode = QComboBox()
         for code, name in COLOR_MODES.items():
             self.color_mode.addItem(name, code)
         self.color_mode.currentIndexChanged.connect(lambda _: self._preview_theme())
         mode_form.addRow("深浅模式", self.color_mode)
         theme_box.addLayout(mode_form)
-        p1.addWidget(theme_card)
+        page.addWidget(theme_card)
 
         typing_card, typing_box = _card("横向候选与流畅打字", "普通拼音默认改为横向单行展示，一次看到更多候选词。")
-        typing_form = QFormLayout()
-        typing_form.setHorizontalSpacing(22)
-        typing_form.setVerticalSpacing(10)
+        typing_form = _form(grow=False)
         self.candidate_count = QComboBox()
         for count in CANDIDATE_COUNTS:
             suffix = "（推荐）" if count == 7 else ""
@@ -508,12 +524,9 @@ class SettingsWindow(QWidget):
         self.user_dict = QCheckBox("开启本地词频记忆（常用词自动靠前，仅保存在本机用户目录，不上传云端）")
         typing_box.addWidget(self.user_dict)
         typing_box.addWidget(note("修改候选数量或词频设置后，点击“保存设置”将在下次打开输入法会话时自动生效。"))
-        p1.addWidget(typing_card)
-        p1.addStretch()
+        page.addWidget(typing_card)
 
-        # -- Page 2: 智能会话 --
-        p2 = add_scroll_page("智能会话与公屏译文")
-
+    def _session_page(self, page):
         cap_card, cap_box = _card("公屏采集控制", "手动框选聊天区域后实时识别并译为简体中文，隐藏悬浮窗时仍保持采集。")
         self.capture = note("未采集", role="cardTitle")
         cap_box.addWidget(self.capture)
@@ -525,16 +538,13 @@ class SettingsWindow(QWidget):
         cap_box.addLayout(btn_row1)
         btn_row2 = QHBoxLayout()
         btn_row2.setSpacing(10)
-        btn_row2.addWidget(button("找回悬浮窗", desktop.restore), 1)
-        btn_row2.addWidget(button("隐藏或显示", lambda: desktop.action("hide")), 1)
+        btn_row2.addWidget(button("找回悬浮窗", self.desktop.restore), 1)
+        btn_row2.addWidget(button("隐藏或显示", lambda: self.desktop.action("hide")), 1)
         cap_box.addLayout(btn_row2)
-        p2.addWidget(cap_card)
+        page.addWidget(cap_card)
 
         ocr_card, ocr_box = _card("识别过滤与悬浮窗外观")
-        ocr_form = QFormLayout()
-        ocr_form.setHorizontalSpacing(22)
-        ocr_form.setVerticalSpacing(10)
-        ocr_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        ocr_form = _form()
         self.names = QLineEdit()
         self.names.setMaxLength(200)
         ocr_form.addRow("本人昵称", self.names)
@@ -556,42 +566,21 @@ class SettingsWindow(QWidget):
         ocr_form.addRow("悬浮窗不透明度", op_row)
         ocr_box.addLayout(ocr_form)
         ocr_box.addWidget(note("多个昵称用逗号分隔，始终过滤“我”。保存后重新框选可应用新昵称和识别语言。"))
-        p2.addWidget(ocr_card)
-        p2.addStretch()
+        page.addWidget(ocr_card)
 
-        # -- Page 3: 高级与隐私 --
-        p3 = add_scroll_page("高级设置与隐私说明")
-
+    def _privacy_page(self, page):
         sys_card, sys_box = _card("启动与服务诊断")
         self.login = QCheckBox("登录 Windows 时自动启动桌面管理器（不会自动开始抓屏）")
         sys_box.addWidget(self.login)
         self.diagnostics = note("", role="muted")
         sys_box.addWidget(self.diagnostics)
-        p3.addWidget(sys_card)
+        page.addWidget(sys_card)
 
         priv_card, priv_box = _card("隐私与安全承诺")
         priv_box.addWidget(note("• 请在 Windows 用户环境变量中配置 DEEPSEEK_API_KEY，密钥绝不写入配置文件或日志。"))
         priv_box.addWidget(note("• 仅在您主动按预览键时，才将当前暂存草稿发送给 DeepSeek；普通拼音完全在本地处理。"))
         priv_box.addWidget(note("• 桌面版默认不将截图原图与聊天正文写入诊断文件，偏好与本地词频仅保存在本机。"))
-        p3.addWidget(priv_card)
-        p3.addStretch()
-
-        # ---- Bottom Action Bar ----
-        self.feedback = note(" ", role="feedback")
-        right.addWidget(self.feedback)
-
-        actions = QHBoxLayout()
-        actions.setSpacing(10)
-        actions.addWidget(button("恢复默认", lambda: self.load(defaults())))
-        actions.addStretch()
-        actions.addWidget(button("取消", self.close))
-        save = button("保存设置", self.save, role="primary")
-        save.setObjectName("save")
-        actions.addWidget(save)
-        right.addLayout(actions)
-        root.addLayout(right, 1)
-
-        self.reload()
+        page.addWidget(priv_card)
 
     def _select_theme(self, code):
         if code in THEMES:

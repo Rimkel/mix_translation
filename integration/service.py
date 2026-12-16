@@ -10,6 +10,7 @@ import time
 from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE_JAR = ROOT / "agent-java/target/agent-java-0.1.0.jar"
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
@@ -62,7 +63,7 @@ class JavaService:
             raise ValueError("Unsupported model adapter")
         if self.model == "deepseek" and not (self.key or os.environ.get("DEEPSEEK_API_KEY")):
             raise RuntimeError("DeepSeek mode requires DEEPSEEK_API_KEY in this process environment")
-        jar = ROOT / "agent-java/target/agent-java-0.1.0.jar"
+        jar = SOURCE_JAR
         if (ROOT / "runtime/python.exe").is_file():
             java, jar = ROOT / "jre/bin/java.exe", ROOT / "agent.jar"
         else:

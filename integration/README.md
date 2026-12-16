@@ -1,25 +1,71 @@
 # Mix 桌面管理器与三模块联调
 
-## 构建独立安装包
+## 开发环境
 
-在根目录使用 Windows x64、CPython 3.13 x64、JDK 21（含 jlink）、7-Zip 和 .NET Framework 4.x C# 编译器。原生依赖按 [输入法准备说明](../interaction/README.md) 下载并校验固定散列。可选 OCR 按 [采集准备说明](../capture/README.md) 安装锁定的依赖并准备 base,ko 模型。两个环境使用同一 Python 基础版本。
+下列命令从仓库根目录运行。准备 Windows x64、CPython 3.13 x64、JDK 21（含 jlink）、7-Zip 和 .NET Framework 4.x C# 编译器。桌面管理器和 OCR 使用不同版本的 Qt，请分别创建虚拟环境。翻译和 OCR 的日常使用只需[下载完整包](https://github.com/Rimkel/mix_translation/releases/latest)。
 
 ```powershell
 py -3.13 -m venv interaction/.venv
 .\interaction\.venv\Scripts\python.exe -m pip install -e "./interaction[windows,test]"
-.\agent-java\mvnw.ps1 -q verify
-.\interaction\.venv\Scripts\python.exe -B -X utf8 -m integration.bundle --output release/MixQuick
-.\interaction\.venv\Scripts\python.exe -B -X utf8 -m integration.bundle --ocr
+.\interaction\.venv\Scripts\python.exe -m pip install jsonschema rfc3339-validator
+py -3.13 -m venv capture/.venv
+.\capture\.venv\Scripts\python.exe -m pip install -r capture/requirements-live-lock.txt
+.\capture\.venv\Scripts\python.exe -B -X utf8 capture/run.py prepare-models --ocr-languages base,ko
 ```
 
-第一条打包命令只构建快译版。第二条生成含 OCR 的 `release/MixDesktop`。每次指定新的空输出路径，避免覆盖旧包。运行环境包含 CPython 和所需的 Qt 组件、JRE 21、agent.jar、原生安装清单与固定归档。OCR 独立解释器和模型只在带 `--ocr` 时复制。打包时会离屏加载控件、验证 JAR 的 /health，OCR 版还会校验模型。包内的四个 cmd 入口与安装方法见[首页](../README.md)。请从文件资源管理器运行，某些 MSIX 终端会将 AppData 写入重定向到私有目录。安装前会检查用户目录是否可直接访问。
+仅构建快译版时可跳过 `capture` 环境。初次构建需要联网准备 Maven、[原生依赖](../interaction/README.md)及[识别模型](../capture/README.md)。原生安装器和四个 ONNX 模型有独立的 SHA-256 校验。
+
+## 验证
 
 ```powershell
-.\interaction\.venv\Scripts\python.exe -B -X utf8 integration/smoke_desktop.py release/MixQuick
+.\agent-java\mvnw.ps1 -q clean verify
+.\agent-java\mvnw.ps1 -q '-Dscheduler.benchmark=true' '-Dtest=SchedulingBenchmarkTest' test
+.\interaction\native_ime.ps1 Build
+.\interaction\.venv\Scripts\python.exe -B -X utf8 contracts/v1/validate_examples.py
 .\interaction\.venv\Scripts\python.exe -B -X utf8 agent-java/scripts/smoke_quick.py
+$env:QT_QPA_PLATFORM = 'offscreen'
+.\interaction\.venv\Scripts\python.exe -B -X utf8 -m pytest -q
+$env:PYTHONPATH = Join-Path (Get-Location) 'capture/src'
+$env:CAPTURE_REAL_OCR = '1'
+.\capture\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s capture/tests -q
 ```
 
-首条测试仅在私有目录启动托盘设置，附加 `--real-api` 才会将固定样例“晚安”发送给 DeepSeek。第二条通过本机回环运行 mock，包含选人、本人过滤和热预览。更多结果见[安装版记录](verification/desktop/README.md)。
+建议在单独的 PowerShell 窗口完成测试，结束后关闭该窗口，避免离屏模式影响其他 Qt 应用。Java 调度基准使用固定模拟延迟，不代表 DeepSeek 的线上耗时。`Build` 只准备本地原生组件，不注册系统输入法。详见[测试结果与范围](verification/desktop/README.md)。
+
+## 构建与发布
+
+[VERSION](../VERSION) 只管理桌面产品版本，各子模块使用自己的依赖与构建版本。准备完整发布时，先完成上面的验证，再执行以下命令。
+
+```powershell
+.\interaction\.venv\Scripts\python.exe -B -X utf8 -m integration.release
+```
+
+构建器在临时目录组装完整安装包，按文件清单打包并回读每一个 ZIP 条目。成功后在 `release/` 生成 `MixDesktop-<版本>-win-x64.zip` 和 `.zip.sha256`，已有同名文件时停止。调试重建可以指定 `--output-dir release/recheck`。发布时把这两个文件附到指向已验收提交的 GitHub Release，标签为 `v<版本>`。不要提交虚拟环境、原生缓存或 `integration/runs/`。
+
+日常开发也可以只生成展开目录。每条命令应指定尚未创建的路径。
+
+```powershell
+.\interaction\.venv\Scripts\python.exe -B -X utf8 -m integration.bundle --output release/MixQuick
+.\interaction\.venv\Scripts\python.exe -B -X utf8 -m integration.bundle --ocr --output release/MixDesktop
+```
+
+`integration.bundle` 组装桌面、翻译服务及原生输入法，`integration.ocr_bundle` 补充识别依赖和模型。两个解释器共用 `integration.runtime_files` 的模块选择与 wheel 文件校验。构建时离屏加载控件、检查 Java 服务健康状态，OCR 版会初始化识别器。DXcam 导入会创建 Direct3D 设备，实机显卡检查单独进行。
+
+### 解压后验收
+
+以下命令将完整包解压到新的测试路径，检查本地文件、冷启动、固定图片识别和显示器枚举。测试不会修改系统输入法注册，也不会发起在线翻译或采集屏幕。请在可交互桌面运行最后一项。
+
+```powershell
+$v = (Get-Content VERSION -Raw).Trim()
+Expand-Archive -LiteralPath "release/MixDesktop-$v-win-x64.zip" -DestinationPath release/verify
+$kit = "release/verify/MixDesktop-$v"
+& "$kit/desktop/runtime/python.exe" -I -B -X utf8 "$kit/setup.py" verify
+.\interaction\.venv\Scripts\python.exe -B -X utf8 integration/smoke_desktop.py $kit
+& "$kit/desktop/ocr/python.exe" -I -B -X utf8 "$kit/desktop/capture/run.py" image capture/samples/frame_001.png --ocr-mode balanced --ocr-languages base,ko
+& "$kit/desktop/ocr/python.exe" -I -B -X utf8 "$kit/desktop/capture/run.py" outputs
+```
+
+`smoke_desktop.py` 使用临时用户目录，只有加上 `--real-api` 才会把固定样例“晚安”发送给 DeepSeek。安装包的四个维护入口见[安装说明](../docs/INSTALL.txt)。请从文件资源管理器运行安装器，某些 MSIX 终端可能重定向 AppData。
 
 ## 运行边界
 
@@ -47,7 +93,7 @@ Java GET /translations                ↓ draft.proposed
 
 ## 启动方式
 
-所有命令都在 `E:\mix_translation` 下执行。实时翻译使用已有的 Python 虚拟环境和 Java 21。修改 Java 时执行 `agent-java\mvnw.ps1 -q verify`。
+所有命令都在仓库根目录执行。实时翻译使用已有的 Python 虚拟环境和 Java 21。修改 Java 时执行 `agent-java\mvnw.ps1 -q verify`。
 
 ### 1. 独立聊天模拟器
 

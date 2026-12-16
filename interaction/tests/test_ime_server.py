@@ -170,7 +170,10 @@ def embedded():
     if sys.platform != "win32" or not PYTHON.is_file():
         pytest.skip("Run ime/prepare.py on Windows for the PIME x86 test")
     # Inherit the workspace ACL, including the restricted Windows test account.
-    temp = ROOT / ".test-tmp" / str(uuid4())
+    # Exercise both data-directory arguments on Simplified Chinese and
+    # UTF-8 Windows. Other locales still exercise spaces in paths.
+    prefix = "中文 " if "中文".encode("mbcs", "replace").decode("mbcs") == "中文" else ""
+    temp = ROOT / ".test-tmp" / (prefix + str(uuid4()))
     if not temp.resolve().is_relative_to(ROOT):
         raise ValueError("Invalid temporary directory")
     temp.mkdir(parents=True)
@@ -195,6 +198,7 @@ def embedded():
         assert metadata["schema"] == "pinyin_simp" and metadata["bits"] == 32
         assert metadata["service"] == "TranslationTextService" and metadata["rime"]
         assert (profile / "PIME/Rime/pinyin_simp.table.bin").is_file()
+        assert set(temp.iterdir()) == {package, profile}
         yield package, args
     finally:
         if temp.resolve() == temp:

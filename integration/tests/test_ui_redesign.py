@@ -60,6 +60,48 @@ def test_brand_ico_contains_all_required_sizes():
     assert sizes == [16, 24, 32, 48, 64, 256]
 
 
+def test_settings_navigation_preserves_unsaved_changes_and_routes_session_actions(monkeypatch):
+    from PySide6.QtWidgets import QApplication, QPushButton
+    from integration.settings_window import SettingsWindow
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    desktop = Mock(warning="")
+    desktop.settings.data = defaults()
+    desktop.status.return_value = dict(target="en", message="待机", smart={})
+    window = SettingsWindow(desktop)
+    window.show()
+    try:
+        nav = {button.text(): button for button in window._nav_buttons}
+        assert nav["翻译与热键"].isChecked() and window.target.isVisible()
+        assert {name: field.text() for name, field in window.fields.items()} == defaults()["hotkeys"]
+        window.set_target("ja")
+        window.fields["toggle"].setText("Ctrl+Shift+F7")
+
+        nav["高级与隐私"].click()
+        assert window.login.isVisible() and not window.target.isVisible()
+        nav["输入与外观"].click()
+        assert window.color_mode.isVisible() and not window.login.isVisible()
+        nav["智能会话"].click()
+        assert window.switch.isVisible() and not window.color_mode.isVisible()
+        desktop.action.assert_not_called()
+        controls = {button.text(): button for button in window.findChildren(QPushButton) if button.isVisible()}
+        controls["隐藏或显示"].click()
+        desktop.action.assert_called_once_with("hide")
+        controls["找回悬浮窗"].click()
+        desktop.restore.assert_called_once_with()
+
+        nav["翻译与热键"].click()
+        assert window.target.isVisible() and not window.switch.isVisible()
+        assert window.target.currentData() == "ja"
+        assert window.fields["toggle"].text() == "Ctrl+Shift+F7"
+        assert desktop.settings.data == defaults()
+        desktop.settings.save.assert_not_called()
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_settings_window_switches_themes_and_saves_typing_prefs(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
     from integration.tray import Desktop

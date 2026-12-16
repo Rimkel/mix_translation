@@ -11,7 +11,7 @@ from input_methods.rime.rime_keyevent import translateKeyCode, translateModifier
 from keycodes import (VK_BACK, VK_CONTROL, VK_ESCAPE,
                       VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT)
 
-from .ime_draft import DraftBuffer
+from .ime_draft import DraftBuffer, PREVIEW_SECONDS
 
 
 _NATIVE = dict(toggle="Ctrl+F7", preview="Ctrl+F8", confirm="Ctrl+F10")
@@ -59,22 +59,29 @@ class TranslationTextService(RimeTextService):
         self.native = bool(getattr(client, "guid", None))
         self._first_activation = True
         self.draft = DraftBuffer()
-        self.translation_mode = False
+        self._clear_sentence_context()
         self.spelling = ""
         self._target = None
         self._down = set()
         self._rime_keys = set()
+        self._selection = ()
+        self._chosen = -1
+        self._pending = None
+        self._notice = None
+        self._keys = _NATIVE if self.native else _PORTABLE
+        self._ascii_state = None
+
+    def _clear_sentence_context(self):
+        """Forget routing for one sentence without dropping held keys or focus."""
+        self.translation_mode = False
         self._session = None
         self._language = None
         self._smart = None
         self._mode_hint = ""
-        self._selection = ()
-        self._chosen = -1
-        self._pending = None
         self._command_text = ""
-        self._notice = None
-        self._keys = _NATIVE if self.native else _PORTABLE
-        self._ascii_state = None
+
+    def _supports_ui(self):
+        return not (getattr(self.client, "isUiLess", False) or getattr(self.client, "isConsole", False))
 
     def handleRequest(self, msg):
         reply = super().handleRequest(msg)
@@ -142,9 +149,10 @@ class TranslationTextService(RimeTextService):
         return False, False
 
     def _render_custom_hud(self, *, badge, badge_kind, draft_text=""):
+        if not self.native or self._offline_fixture or self._target is None or not self._supports_ui():
+            return False
         theme, color_mode, _, custom_hud = self._ui_settings()
-        if (not custom_hud or not self.native or self._offline_fixture or self._target is None
-                or getattr(self.client, "isUiLess", False) or getattr(self.client, "isConsole", False)):
+        if not custom_hud:
             return False
         try:
             from .candidate_window import get_hud
@@ -233,14 +241,9 @@ class TranslationTextService(RimeTextService):
         private = self.native and self.translation_mode
         self._hide_hud()
         self._invalidate()
-        self._session = None
-        self._language = None
-        self._smart = None
-        self._mode_hint = ""
-        self._command_text = ""
+        self._clear_sentence_context()
         self.draft.clear()
         self._target = None
-        self.translation_mode = False
         self.spelling = ""
         self._rime_keys.clear()
         self._down.clear()
@@ -259,9 +262,7 @@ class TranslationTextService(RimeTextService):
 
     def onActivate(self):
         super().onActivate()
-        if (self.native and not self._offline_fixture and self._ui_settings()[-1]
-                and not getattr(self.client, "isUiLess", False)
-                and not getattr(self.client, "isConsole", False)):
+        if self.native and not self._offline_fixture and self._supports_ui() and self._ui_settings()[-1]:
             try:
                 from .candidate_window import get_hud
                 get_hud().prepare()
@@ -272,9 +273,7 @@ class TranslationTextService(RimeTextService):
         # Neither reactivation nor a later Ctrl+Space should undo a user choice.
         if self._first_activation:
             self._first_activation = False
-            if (self.native and self.client.isWindows8Above and not self.keyboardOpen
-                    and not getattr(self.client, "isConsole", False)
-                    and not getattr(self.client, "isUiLess", False)):
+            if self.native and self.client.isWindows8Above and not self.keyboardOpen and self._supports_ui():
                 self.setKeyboardOpen(True)
 
     def onDeactivate(self):
@@ -309,10 +308,11 @@ class TranslationTextService(RimeTextService):
 
     def _can_translate(self):
         return bool(self._target) and (
-            not self.native or (
-                getattr(self._target, "allow_translation", False)
-                and not getattr(self.client, "isUiLess", False)
-                and not getattr(self.client, "isConsole", False)))
+            not self.native or (getattr(self._target, "allow_translation", False) and self._supports_ui()))
+
+    def _can_handle_action(self, action):
+        """The filter and edit callback must independently enforce the same rule."""
+        return self._can_translate() and (action == "toggle" or self.translation_mode or not self.native)
 
     def _bound(self, *, new_key=None):
         identity = self.current_target() if self.isActivated and self.keyboardOpen else None
@@ -399,52 +399,61 @@ class TranslationTextService(RimeTextService):
                     pass
         super().showMessage(message, duration)
 
+    def _translation_label(self):
+        """Use the sentence's pinned mode for both the candidate badge and draft."""
+        if self._smart:
+            return "智能回复 · 自动判断"
+        if self._language:
+            from .java_preview import target_label
+            return target_label({"language": self._language}, quick=True)
+        return ""
+
+    def _show_translation_candidates(self):
+        if self.candidateList and self._render_custom_hud(
+                badge=self._translation_label() or "翻译暂存",
+                badge_kind="smart" if self._smart else "quick",
+                draft_text=self.draft.text):
+            self.hideMessage()
+            return
+        self._hide_hud()
+        # PIME creates a temporary range for showMessage and releases
+        # it after positioning the candidate list. Hide the helper in
+        # the same reply. A persistent composition can capture selected
+        # editor text and cause a later keystroke to replace that text.
+        super().showMessage("", 1)
+        self.hideMessage()
+        self.currentReply["showCandidates"] = True
+        if self.candidateList:
+            words = list(self.candidateList)
+            words[0] += "    〔" + self.draft.text[-20:] + " · " + self.spelling + "〕"
+            self.currentReply["candidateList"] = words
+
     def _preview(self):
         if self.native and self.showCandidates:
-            if self.candidateList:
-                if self._smart:
-                    badge, kind = "智能回复 · 自动判断", "smart"
-                elif self._language:
-                    from .java_preview import target_label
-                    badge, kind = target_label({"language": self._language}, quick=True), "quick"
-                else:
-                    badge, kind = "翻译暂存", "quick"
-                if self._render_custom_hud(badge=badge, badge_kind=kind, draft_text=self.draft.text):
-                    self.hideMessage()
-                    return
-            self._hide_hud()
-            # PIME creates a temporary range for showMessage and releases
-            # it after positioning the candidate list. Hide the helper in
-            # the same reply. A persistent composition can capture selected
-            # editor text and cause a later keystroke to replace that text.
-            super().showMessage("", 1)
-            self.hideMessage()
-            self.currentReply["showCandidates"] = True
-            if self.candidateList:
-                words = list(self.candidateList)
-                words[0] += "    〔" + self.draft.text[-20:] + " · " + self.spelling + "〕"
-                self.currentReply["candidateList"] = words
-        else:
-            self._hide_hud()
-            if self.draft.preview:
-                self.showMessage(self.draft.preview + "   30 秒内 " + self._keys["confirm"] + " 确认", 30)
-            elif self._language or self._smart:
-                from .java_preview import target_label
-                mode = "智能回复 · 自动判断" if self._smart else target_label({"language": self._language}, quick=True)
-                if self.draft.text or self.spelling:
-                    self.showMessage(mode + "  ·  暂存  " + self.draft.text + "  " + self.spelling, 10)
-                else:
-                    model = "本地 mock" if self._session and self._session.model == "mock" else "DeepSeek"
-                    self.showMessage(self._mode_hint + mode + "  ·  " + self._keys["preview"]
-                                     + " 发送暂存给 " + model + "  ·  Esc 取消", 6)
-                    self._mode_hint = ""
-            elif self.draft.text or self.spelling:
-                self.showMessage("暂存  " + self.draft.text + "  " + self.spelling, 10)
-            elif self._session is not None:
-                model = "DeepSeek" if self._session.model == "deepseek" else "本地 mock"
-                self.showMessage("翻译模式  ·  " + self._keys["preview"] + " 发送暂存给 " + model + "  ·  Esc 取消", 5)
-            else:
-                self.showMessage("翻译模式  ·  选词后按 " + self._keys["preview"] + "  ·  Esc 取消", 5)
+            self._show_translation_candidates()
+            return
+
+        self._hide_hud()
+        preview = self.draft.preview
+        if preview:
+            seconds = int(PREVIEW_SECONDS)
+            self.showMessage(f"{preview}   {seconds} 秒内 {self._keys['confirm']} 确认", seconds)
+            return
+
+        mode = self._translation_label()
+        if self.draft.text or self.spelling:
+            prefix = mode + "  ·  " if mode else ""
+            self.showMessage(f"{prefix}暂存  {self.draft.text}  {self.spelling}", 10)
+            return
+
+        key = self._keys["preview"]
+        if not mode and self._session is None:
+            self.showMessage(f"翻译模式  ·  选词后按 {key}  ·  Esc 取消", 5)
+            return
+        model = "本地 mock" if self._session and self._session.model == "mock" else "DeepSeek"
+        title = self._mode_hint + mode if mode else "翻译模式"
+        self.showMessage(f"{title}  ·  {key} 发送暂存给 {model}  ·  Esc 取消", 6 if mode else 5)
+        self._mode_hint = ""
 
     def _begin_sentence(self):
         # The portable E2 worker has no native client or network path.
@@ -634,9 +643,50 @@ class TranslationTextService(RimeTextService):
             self._invalidate()
             self.showMessage("翻译失败或服务忙，未上屏。请检查翻译核心后重试", 6)
 
-    def _command(self, action, code):
-        if not self._can_translate():
+    def _accept_pending_preview(self, pending):
+        """Validate the worker result on the edit thread, never inside the worker."""
+        if not pending.visible():
+            if pending.stopped.is_set() or pending.display_failed or pending.shown_until:
+                self._invalidate()
+                self.showMessage("未显示有效译文，请按 " + self._keys["preview"] + " 重新预览")
+            elif not pending.future.done():
+                self.showMessage("正在翻译，请等待预览", 2)
+            return False
+        text = pending.result()
+        if (not text or not pending.visible() or pending.language != self._language
+                or pending.smart != self._smart):
+            return False
+        self.draft.accept_preview(text, version=pending.version, digest=pending.digest)
+        pending.cancel()
+        self._pending = None
+        return True
+
+    def _confirm_sentence(self):
+        """Only a manual confirmation in the original editor can write a translation."""
+        if not self._bound():
             return
+        if self._selection:
+            self.showMessage("选人后请按 " + self._keys["preview"] + " 重新预览", 5)
+            return
+        try:
+            if self._pending is not None and not self._accept_pending_preview(self._pending):
+                return
+            translation = self.draft.confirm()
+        except ValueError:
+            self._invalidate()
+            self.showMessage("请先按 " + self._keys["preview"] + " 生成新译文")
+            return
+        # Focus may have changed since the initial check or during validation.
+        if not self._bound():
+            return
+        if self.native:
+            self._clear_sentence_context()
+            self.candidateList = []
+            self.currentReply.update(showCandidates=False, candidateList=[])
+        self.hideMessage()
+        super().setCommitString(translation)
+
+    def _command(self, action, code):
         if action == "toggle" and self.translation_mode:
             self._reset()
             self._down.add(code)
@@ -670,44 +720,8 @@ class TranslationTextService(RimeTextService):
                 self.showMessage("请先选词，输入一行中文")
             else:
                 self._preview()
-        elif action == "confirm" and self._bound():
-            if self._selection:
-                self.showMessage("选人后请按 " + self._keys["preview"] + " 重新预览", 5)
-                return
-            try:
-                if self._pending is not None:
-                    pending = self._pending
-                    if not pending.visible():
-                        if pending.stopped.is_set() or pending.display_failed or pending.shown_until:
-                            self._invalidate()
-                            self.showMessage("未显示有效译文，请按 " + self._keys["preview"] + " 重新预览")
-                        elif not pending.future.done():
-                            self.showMessage("正在翻译，请等待预览", 2)
-                        return
-                    # Never call TSF or mutate the draft from the worker.
-                    text = pending.result()
-                    if (not text or not pending.visible() or pending.language != self._language
-                            or pending.smart != self._smart):
-                        return
-                    self.draft.accept_preview(text, version=pending.version, digest=pending.digest)
-                    pending.cancel()
-                    self._pending = None
-                translation = self.draft.confirm()
-            except ValueError:
-                self._invalidate()
-                self.showMessage("请先按 " + self._keys["preview"] + " 生成新译文")
-            else:
-                if self._bound():
-                    if self.native:
-                        # One opted-in sentence per explicit activation.
-                        self.translation_mode = False
-                        self._session = None
-                        self._language = None
-                        self._smart = None
-                        self.candidateList = []
-                        self.currentReply.update(showCandidates=False, candidateList=[])
-                    self.hideMessage()
-                    super().setCommitString(translation)
+        elif action == "confirm":
+            self._confirm_sentence()
 
     def filterKeyDown(self, event):
         private = self.translation_mode
@@ -720,7 +734,7 @@ class TranslationTextService(RimeTextService):
             return True
         action = self._action(event, refresh=True)
         if action:
-            return self._can_translate() and (action == "toggle" or self.translation_mode or not self.native)
+            return self._can_handle_action(action)
         if self.translation_mode:
             if (event.keyCode == 9 and event.isKeyDown(VK_MENU)) or event.isKeyDown(VK_LWIN) or event.isKeyDown(VK_RWIN):
                 self._reset()
@@ -743,7 +757,7 @@ class TranslationTextService(RimeTextService):
             return True
         action = self._action(event)
         if action:
-            if not self._can_translate() or (self.native and not self.translation_mode and action != "toggle"):
+            if not self._can_handle_action(action):
                 return False
             self._down.add(code)
             self._command(action, code)

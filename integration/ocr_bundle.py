@@ -9,6 +9,8 @@ import re
 import shutil
 import subprocess
 
+from .runtime_files import copy_modules, copy_runtime, copy_wheel
+
 CAPTURE = Path(__file__).resolve().parents[1] / "capture"
 
 # SHA256 values published by the pinned RapidOCR 3.10.0 model catalogue.
@@ -39,24 +41,6 @@ def _locked_distributions(site):
             yield package
 
 
-def _runtime_file(path):
-    if (path.anchor or ".." in path.parts or path.suffix.lower() in {".pyc", ".pyo", ".pth"}
-            or {"__pycache__", "tests", "test"}.intersection(path.parts)
-            or path.name == "direct_url.json"):
-        return False
-    if path.parts[0] == "PySide6":
-        # Only the widget-based region picker is packaged. Omit QML, WebEngine,
-        # multimedia, developer tools and plugins unrelated to this viewer.
-        if len(path.parts) == 2:
-            return (path.suffix == ".py"
-                    or path.name in {"QtCore.pyd", "QtGui.pyd", "QtWidgets.pyd", "Qt6Core.dll",
-                                     "Qt6Gui.dll", "Qt6Widgets.dll", "pyside6.abi3.dll"}
-                    or path.name.startswith(("msvcp", "vcruntime", "concrt", "vcomp")))
-        return (path.parts[1] == "plugins" and path.parts[2] in ("platforms", "styles")
-                or path.parts[1].lower().startswith("license"))
-    return path.parts[:2] != ("rapidocr", "models")
-
-
 def _copy_models(site, dest):
     models = Path("rapidocr/models")
     (dest / models).mkdir(parents=True, exist_ok=True)
@@ -68,6 +52,7 @@ def _copy_models(site, dest):
 
 
 _PROBE = """
+from importlib.util import find_spec
 from pathlib import Path
 import sys
 root = Path.cwd()
@@ -76,17 +61,25 @@ if Path(sys.prefix).resolve() != (root / 'ocr').resolve():
 sys.path.insert(0, str(root / 'capture/src'))
 from chat_capture import cli, managed, selector
 from chat_capture.ocr import RapidCPU
-import dxcam, cv2, onnxruntime, rapidocr
+import comtypes, cv2, onnxruntime, rapidocr
 from PySide6 import QtWidgets
-for item in (cli, managed, selector, dxcam, cv2, onnxruntime, rapidocr, QtWidgets):
+for item in (cli, managed, selector, comtypes, cv2, onnxruntime, rapidocr, QtWidgets):
     if not Path(item.__file__).resolve().is_relative_to(root):
         raise RuntimeError('Dependency escaped the OCR payload: ' + item.__name__)
+# DXcam 0.3 constructs a Direct3D device for every adapter at import time.
+# Check the staged wheel without requiring a live display on the build host.
+# The separate 'capture/run.py outputs' probe exercises device enumeration.
+spec = find_spec('dxcam')
+if not spec or not spec.origin or not Path(spec.origin).resolve().is_relative_to(root / 'ocr'):
+    raise RuntimeError('Missing bundled DXcam')
+if spec.loader.get_code('dxcam') is None:
+    raise RuntimeError('Cannot load DXcam code')
 app = QtWidgets.QApplication([])
 RapidCPU(languages=('base', 'ko'), balanced=True)
 """
 
 
-def build_ocr(root, copy_runtime):
+def build_ocr(root: Path) -> None:
     """Add only the optional recognition component to a fresh desktop payload."""
     root = Path(root).resolve()
     site = (CAPTURE / ".venv/Lib/site-packages").resolve()
@@ -95,22 +88,14 @@ def build_ocr(root, copy_runtime):
     dest = root / "ocr/Lib/site-packages"
     _copy_models(site, dest)
     for package in packages:
-        # Copy only paths recorded by the locked wheels. Never copy an
-        # arbitrary package cache or unrelated tools from the developer VM.
-        for entry in package.files:
-            path = Path(entry)
-            if not _runtime_file(path):
-                continue
-            source = (site / path).resolve(strict=True)
-            if not source.is_relative_to(site):
-                raise ValueError("识别组件依赖超出构建目录")
-            (dest / path.parent).mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, dest / path)
-    src = root / "capture/src/chat_capture"
-    src.mkdir(parents=True)
+        copy_wheel(package, dest)
+    copy_modules(CAPTURE.parent, root, "capture/src/chat_capture", (
+        "__init__", "adaptive", "api", "change", "cli", "cli_delivery", "delivery",
+        "evaluation", "layout", "live", "managed", "models", "ocr", "ocr_models",
+        "ocr_selection", "protocol", "region", "sampling", "screen", "selector",
+        "stability", "stdio", "tracking", "visibility",
+    ))
     shutil.copy2(CAPTURE / "run.py", root / "capture/run.py")
-    for module in (CAPTURE / "src/chat_capture").glob("*.py"):
-        shutil.copy2(module, src / module.name)
     # A real model initialization and offscreen Qt plugin check. No OCR frame,
     # selector window, screen capture, user configuration or API calls.
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")

@@ -584,6 +584,15 @@ def test_native_needs_candidate_ui(native, flag):
     assert not native.translation_mode
 
 
+@pytest.mark.parametrize("flag", ["isConsole", "isUiLess"])
+def test_native_rechecks_ui_support_between_filter_and_toggle(native, flag):
+    toggle = event(KEYS["VK_F7"], modifiers=(17,))
+    assert native.filterKeyDown(toggle)
+    setattr(native.client, flag, True)
+    assert not native.onKeyDown(toggle)
+    assert not native.translation_mode and not native.currentReply
+
+
 @pytest.mark.parametrize("key", [event(13), event(13, modifiers=(17,)), event(121, modifiers=(17,))])
 def test_epoch_change_on_dangerous_key_consumes_it_without_commit(native, key):
     preview(native)
@@ -838,6 +847,25 @@ def test_one_f8_auto_displays_target_and_translation_before_one_f10(auto_preview
     assert t.dismissed.wait(2)
     assert "commitString" not in command(t.service, 10)
     assert t.calls == ["/health", "/events"]
+
+
+def test_confirmation_rechecks_visibility_after_reading_worker_result(auto_preview, monkeypatch):
+    t = auto_preview
+    pending = _start_preview(t)
+    t.render.set()
+    t.release.set()
+    assert t.shown.wait(2)
+    original = pending.result
+
+    def close_during_read():
+        result = original()
+        pending.cancel()
+        return result
+
+    monkeypatch.setattr(pending, "result", close_during_read)
+    assert "commitString" not in command(t.service, 10)
+    assert pending.stopped.is_set() and not t.service.draft.pending
+    assert t.service.draft.text == "吃饭愉快！"
 
 
 @pytest.mark.parametrize("reason", ["edit", "focus", "binding", "esc", "timeout"])
@@ -1307,6 +1335,32 @@ def smart_ime(cold_ime):
     t.quick = t.reply
     t.reply = _proposal
     return t
+
+
+@pytest.mark.parametrize("quick, label, kind", [
+    (False, "智能回复 · 自动判断", "smart"),
+    (True, "快捷翻译 · 英语", "quick"),
+])
+def test_draft_and_candidates_share_the_sentence_mode(smart_ime, monkeypatch, quick, label, kind):
+    t, ime = smart_ime, smart_ime.service
+    hud = Mock()
+    hud.notice.return_value = False  # Expose draft status via the PIME reply.
+    hud.show_candidates.return_value = True
+    monkeypatch.setitem(sys.modules, "input_methods.mix_translation.candidate_window",
+                        SimpleNamespace(get_hud=lambda: hud))
+    command(ime, 7)
+    if quick:
+        type_command(ime, "/u quick ")
+    # A setting changed by another client must not relabel this in-flight draft.
+    t.settings["target"] = "ko"
+    selected = dispatch(ime, event(32, selection="晚安"))
+    assert selected["showMessage"]["message"].startswith(label + "  ·  暂存  晚安")
+    ime.candidateList = ["你"]
+    spelling = dispatch(ime, event(78, preedit="ni"))
+    assert not spelling["showCandidates"] and "compositionString" not in spelling
+    row = hud.show_candidates.call_args.kwargs
+    assert (row["badge"], row["badge_kind"], row["draft_text"]) == (label, kind, "晚安")
+    assert not t.requests
 
 
 @pytest.mark.parametrize("change", [

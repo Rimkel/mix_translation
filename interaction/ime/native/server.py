@@ -140,6 +140,16 @@ def configure(profile):
         changed |= _write_managed_yaml(directory / f"{name}.custom.yaml", template, value)
 
     sys.path.insert(0, str(BASE))
+    if os.name == "nt":
+        # The pinned Windows librime 1.2.9 opens narrow filesystem paths
+        # using the system ANSI code page. Its wrapper defaults to Python's
+        # UTF-8 filesystem encoding, creating a second, garbled profile.
+        # Change only the path codec, before rime_ime initializes the DLL.
+        from input_methods.rime import librime
+        for folder in (directory, BASE / "input_methods/rime/data"):
+            if str(folder).encode("mbcs").decode("mbcs") != str(folder):
+                raise ValueError("Rime path cannot round-trip in the Windows code page")
+        librime.ENC = "mbcs"
     if _incomplete_schema(directory) or changed:
         # PIME assumes a deployed profile as soon as *any* .bin exists.
         # Force maintenance before creating a session, keeping valid dictionaries
